@@ -59,8 +59,19 @@ export function resolveResearchHelperRelease(env: NodeJS.ProcessEnv = process.en
 }
 
 /** Public, credential-free release metadata for the in-terminal download action. */
+export const LINUX_HELPER_RELEASE = {
+  available: true as const,
+  version: "1.2.0-preview.1",
+  download_url: "/downloads/zterminal-helper-1.2.0-preview.1-linux-x64.tar.gz",
+  format: "tar-gz" as const,
+  sha256: "eeffe3916394430f77d148d7716f5d04fa615ee359ef9df5aea3d856e255ebbc",
+  bytes: 65592,
+  platform: "linux" as const,
+  architecture: "x64" as const,
+};
+
 export function publicHelperRelease() {
   const resolution = resolveResearchHelperRelease();
-  if (!resolution.available) return resolution;
-  return { available: true as const, ...resolution.release };
+  if (!resolution.available) return { ...resolution, linux: LINUX_HELPER_RELEASE };
+  return { available: true as const, ...resolution.release, linux: LINUX_HELPER_RELEASE };
 }
