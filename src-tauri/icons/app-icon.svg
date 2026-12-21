@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="ZTerminal">
+  <title>ZTerminal</title>
+  <defs>
+    <linearGradient id="tile-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1C1E26" />
+      <stop offset="52%" stop-color="#111218" />
+      <stop offset="100%" stop-color="#090A0E" />
+    </linearGradient>
+    <radialGradient id="violet-sheen" cx="50%" cy="6%" r="68%" fx="50%" fy="6%">
+      <stop offset="0%" stop-color="#B5A2E8" stop-opacity="0.16" />
+      <stop offset="55%" stop-color="#B5A2E8" stop-opacity="0.04" />
+      <stop offset="100%" stop-color="#B5A2E8" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="inner-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24" />
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06" />
+    </linearGradient>
+    <linearGradient id="mark-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#E8E8E1" />
+    </linearGradient>
+    <clipPath id="tile-clip">
+      <rect x="64" y="64" width="896" height="896" rx="208" ry="208" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#tile-clip)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#tile-bg)" />
+    <rect x="64" y="64" width="896" height="896" fill="url(#violet-sheen)" />
+  </g>
+
+  <rect x="64" y="64" width="896" height="896" rx="208" ry="208" fill="none" stroke="#040507" stroke-opacity="0.55" stroke-width="8" />
+  <rect x="70" y="70" width="884" height="884" rx="202" ry="202" fill="none" stroke="url(#inner-rim)" stroke-width="6" />
+
+  <g transform="translate(252 281.07) scale(0.8074534)">
+    <path fill="url(#mark-fill)" d="M5 0H272C138.49 15.43 29.55 120.73 5 216Z" />
+    <path fill="url(#mark-fill)" d="M484 0H644L160 572H0Z" />
+    <path fill="url(#mark-fill)" d="M384 572C500.88 553.2 606.39 464.43 633 367V572Z" />
+  </g>
+</svg>
