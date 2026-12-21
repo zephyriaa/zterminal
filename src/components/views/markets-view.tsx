@@ -7,6 +7,7 @@ import { useWorkspace } from "@/stores/workspace";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { getContract } from "@/lib/market/contracts";
+import { IS_DESKTOP_EXPORT, isTauriRuntime } from "@/lib/desktop/runtime";
 
 interface MarketRow {
   symbol: string;
@@ -36,6 +37,12 @@ export function MarketsView() {
   const [providerState, setProviderState] = useState({ provider: "gateio", dataStatus: "DISCONNECTED" });
 
   useEffect(() => {
+    if (IS_DESKTOP_EXPORT || isTauriRuntime()) {
+      setRows([]);
+      setProviderState({ provider: connection.provider, dataStatus: connection.dataStatus });
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     (async () => {
       setLoading(true);
@@ -59,7 +66,7 @@ export function MarketsView() {
       cancelled = true;
       clearInterval(id);
     };
-  }, [connection.provider]);
+  }, [connection.provider, connection.dataStatus]);
 
   const filtered = rows.filter((r) =>
     !q ? true : r.symbol.includes(q.toUpperCase()) || r.description.toLowerCase().includes(q.toLowerCase())

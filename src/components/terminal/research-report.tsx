@@ -1,9 +1,10 @@
 "use client";
-import { useMemo, useState } from "react";
-import { useResearch } from "@/stores/research";
+import { useEffect, useMemo, useState } from "react";
+import { recoverResearchDrafts, useResearch } from "@/stores/research";
 import { useWorkspaceDock } from "./docking/workspace-dock-controller";
 import { helper } from "@/lib/local-research/client";
-import { saveExportFile } from "@/lib/desktop/runtime";
+import { getDraftStorageStatus } from "@/lib/local-research/drafts";
+import { IS_DESKTOP_EXPORT, isTauriRuntime, saveExportFile } from "@/lib/desktop/runtime";
 import type { ResearchResult, ResearchTrade } from "@/lib/local-research/contracts";
 import { researchEvidence } from "@/lib/local-research/evidence";
 const number = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -16,7 +17,20 @@ export function ResearchReport() {
   const visibleEquity = useMemo(() => result?.equity.filter(p => p.time >= (result.config.evaluationFrom ?? result.config.from)) ?? [], [result]);
   const [seed, setSeed] = useState(42), [simulations, setSimulations] = useState(1000);
   const [importMessage, setImportMessage] = useState("");
+  const [desktopApp, setDesktopApp] = useState(IS_DESKTOP_EXPORT);
   const busy = Boolean(job && !["complete", "failed", "cancelled"].includes(job.stage));
+  useEffect(() => {
+    const isDesktop = IS_DESKTOP_EXPORT || isTauriRuntime();
+    if (isDesktop) setDesktopApp(true);
+    if (!isDesktop || useResearch.getState().connection !== "unchecked") return;
+    let active = true;
+    void (async () => {
+      try { await recoverResearchDrafts(); } catch { /* Preserve unread storage and still allow engine inspection. */ }
+      if (!active || useResearch.getState().connection !== "unchecked") return;
+      if (getDraftStorageStatus() === "ready") await useResearch.getState().connect();
+    })();
+    return () => { active = false; };
+  }, []);
   const exportResult = () => {
     if (!result) return;
     const filename = `zterminal-${result.id}.json`;
@@ -36,7 +50,7 @@ export function ResearchReport() {
     {busy && <div className="zt-report-run-status" role="status">{job!.stage.replaceAll("_", " ")} <button onClick={() => useResearch.getState().cancel()}>Cancel run</button><span>Historical-data download and first initialization are separate from cached execution. Direct vectorbt imports may compile kernels on first use.</span></div>}
     {importMessage && <p className="px-4 py-2 text-xs" role="status">{importMessage}</p>}
     <div className="zt-report-content">{error && <p role="alert" className="zt-report-error">{error}</p>}
-      {!result ? <div className="zt-report-empty"><span>WRITE → BACKTEST → INSPECT</span><h3>A report starts with a testable idea.</h3><p>Write Python in the connected editor, pair the local Helper, and run a test against a complete historical dataset. Successful runs retain their source, data and assumptions.</p>{error && <p role="alert">{error}</p>}<button onClick={() => dock.openPanel("strategy")}>Open strategy editor →</button></div> : <>
+      {!result ? <div className="zt-report-empty"><span>WRITE → BACKTEST → INSPECT</span><h3>A report starts with a testable idea.</h3><p>{desktopApp ? "Write Python in Strategy Developer and run a backtest locally on your CPU against a complete historical dataset. Zero server compute is used; successful runs archive their source, data, and assumptions locally." : "Write Python in the connected editor, pair the local Helper, and run a test against a complete historical dataset. Successful runs retain their source, data and assumptions."}</p>{error && <p role="alert">{error}</p>}<button onClick={() => dock.openPanel("strategy")}>Open strategy editor →</button></div> : <>
         <div className="zt-report-identity"><strong>{result.name}</strong><span>{result.dataset.provider} / {result.dataset.symbol} / {result.dataset.timeframe}</span><span>{date(result.dataset.from)} — {date(result.dataset.to)} UTC (end exclusive)</span><span>Illustrates historical simulation / not live execution</span></div>
         <RunEvidence result={result} />
         {(result.config.autoValidation || analyses.some(a => a.kind === "health" && a.parentHash === result.resultHash)) && <StrategyHealth result={result} busy={busy} />}

@@ -32,6 +32,7 @@ import { useWorkspace } from "@/stores/workspace";
 import { useStrategy } from "@/stores/strategy";
 import { getContract } from "@/lib/market/contracts";
 import { useMarketStream } from "@/hooks/use-market-stream";
+import { IS_DESKTOP_EXPORT, isTauriRuntime } from "@/lib/desktop/runtime";
 import type { Bar, Timeframe } from "@/lib/market/types";
 import { cn } from "@/lib/utils";
 import { buildFootprint, calculateCVD } from "@/lib/market/order-flow";
@@ -149,6 +150,7 @@ export function ChartView() {
   useEffect(() => { if (!manualBounds) return; try { window.localStorage.setItem("zterminal.chart-window.v1", JSON.stringify(manualBounds)); } catch { /* ignore */ } }, [manualBounds]);
   useEffect(() => { if (!manualStudies) return; try { window.localStorage.setItem("zterminal.custom-studies.v1", JSON.stringify(manualStudies)); } catch { /* ignore */ } }, [manualStudies]);
   useEffect(() => {
+    if (IS_DESKTOP_EXPORT || isTauriRuntime()) return;
     let active = true;
     const load = async () => {
       try { const response = await fetch("/api/markets", { cache: "no-store" }); const body = await response.json(); if (active) setMarkets(body.rows ?? []); } catch { if (active) setMarkets([]); }

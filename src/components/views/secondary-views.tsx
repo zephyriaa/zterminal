@@ -21,6 +21,7 @@ import { getContract } from "@/lib/market/contracts";
 import { PROVIDER_CATALOG, type ProviderCatalogEntry } from "@/lib/market/capabilities";
 import { useContractCatalogue } from "@/hooks/use-contract-catalog";
 import { useMarketStream } from "@/hooks/use-market-stream";
+import { IS_DESKTOP_EXPORT, isTauriRuntime } from "@/lib/desktop/runtime";
 import { calculateFixedRiskSizing } from "@/domain/risk/sizing";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -345,6 +346,11 @@ export function ConnectionsView() {
   const [result, setResult] = useState<string | null>(null);
 
   async function connectRithmic() {
+    if (IS_DESKTOP_EXPORT || isTauriRuntime()) {
+      setResult("Server-proxied Rithmic connector is disabled in ZTerminal Desktop. Use direct local venues (Gate.io, Binance, Bybit, OKX) or Simulation.");
+      setPassword("");
+      return;
+    }
     setConnecting(true);
     setResult(null);
     try {

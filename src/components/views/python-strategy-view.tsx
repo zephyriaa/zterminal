@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertCircle, CheckCircle2, Code2, FileCode2, FlaskConical, Play, ShieldCheck, Upload } from "lucide-react";
 import { CodeEditor } from "../terminal/code-editor";
 import { useWorkspace } from "@/stores/workspace";
+import { IS_DESKTOP_EXPORT, isTauriRuntime } from "@/lib/desktop/runtime";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -59,6 +60,18 @@ export function PythonStrategyView() {
   const statusText = useMemo(() => validation.status === "VALID" ? "Validated" : validation.status === "INVALID" ? "Fix diagnostics" : validation.status === "UNSUPPORTED" ? "Runtime unavailable" : "Not validated", [validation.status]);
 
   const validate = async () => {
+    if (IS_DESKTOP_EXPORT || isTauriRuntime()) {
+      setValidation({
+        status: "UNSUPPORTED",
+        diagnostics: [{
+          code: "LOCAL_ENGINE_ONLY",
+          level: "INFO",
+          message: "ZTerminal Desktop runs Python strategies and backtests locally in Strategy Developer (127.0.0.1:47321) with zero server compute.",
+        }],
+      });
+      setLog((current) => ["LOCAL ONLY: use Strategy Developer (127.0.0.1:47321) for local Python execution.", ...current].slice(0, 40));
+      return;
+    }
     setBusy("validate");
     try {
       const response = await fetch("/api/research/artifacts/validate", {
@@ -88,6 +101,17 @@ export function PythonStrategyView() {
   };
 
   const convertPine = async () => {
+    if (IS_DESKTOP_EXPORT || isTauriRuntime()) {
+      setValidation({
+        status: "UNSUPPORTED",
+        diagnostics: [{
+          code: "LOCAL_ENGINE_ONLY",
+          level: "INFO",
+          message: "Server-side Pine conversion is disabled in ZTerminal Desktop. Author Python directly in Strategy Developer for 100% local execution.",
+        }],
+      });
+      return;
+    }
     setBusy("convert");
     try {
       const response = await fetch("/api/research/pine/convert", {

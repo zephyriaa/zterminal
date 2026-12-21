@@ -84,6 +84,9 @@ export async function fetchBarsDeduplicated(
           if (memoryCache.size > 50) memoryCache.delete(memoryCache.keys().next().value!);
           return result;
         }
+        if (IS_DESKTOP_EXPORT || isTauriRuntime()) {
+          throw new Error(`Direct local market history is unavailable for provider "${provider}". Use a direct venue (Gate.io, Binance, Bybit, OKX) or Simulation.`);
+        }
         const url = `/api/bars?provider=${encodeURIComponent(provider)}&symbol=${encodeURIComponent(symbol)}&tf=${timeframe}&to=${toMs}&bars=${barsCount}`;
         // A caller cancelling must not cancel another consumer of this shared request.
         const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });

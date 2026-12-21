@@ -23,7 +23,7 @@ import {
   groupEventsByLocalDate,
   type DateFilterPreset,
 } from "@/lib/economic-calendar/date-utils";
-import { fetchLocalEconomicCalendar, isTauriRuntime, openExternalUrl } from "@/lib/desktop/runtime";
+import { IS_DESKTOP_EXPORT, fetchLocalEconomicCalendar, isTauriRuntime, openExternalUrl } from "@/lib/desktop/runtime";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF"] as const;
 
@@ -59,6 +59,8 @@ export function EconomicCalendarTable() {
         let data: EconomicCalendarResponse;
         if (isTauriRuntime()) {
           data = await fetchLocalEconomicCalendar(range.from, range.to, false);
+        } else if (IS_DESKTOP_EXPORT) {
+          throw new Error("Local economic calendar requires the ZTerminal Linux desktop runtime.");
         } else {
           const params = new URLSearchParams({
             from: range.from,
@@ -106,6 +108,8 @@ export function EconomicCalendarTable() {
       let data: EconomicCalendarResponse;
       if (isTauriRuntime()) {
         data = await fetchLocalEconomicCalendar(range.from, range.to, true);
+      } else if (IS_DESKTOP_EXPORT) {
+        throw new Error("Local economic calendar requires the ZTerminal Linux desktop runtime.");
       } else {
         const params = new URLSearchParams({
           from: range.from,

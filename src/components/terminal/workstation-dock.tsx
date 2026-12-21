@@ -25,7 +25,7 @@ import { CodeEditor } from "./code-editor";
 import { useStrategy } from "@/stores/strategy";
 import { useWorkspace } from "@/stores/workspace";
 import { cn } from "@/lib/utils";
-import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
+import { IS_DESKTOP_EXPORT, isTauriRuntime } from "@/lib/desktop/runtime";
 import { simulateTradeSequence, type MonteCarloSummary } from "@/domain/validation/resampling";
 
 export type DockTab = "script" | "tester" | "research" | "data" | "alerts" | "trading";
@@ -99,6 +99,18 @@ export function BottomDock() {
   const appendLog = (message: string) => setLog((current) => [`${new Date().toISOString().slice(11, 19)} ${message}`, ...current].slice(0, 40));
 
   const validate = async () => {
+    if (IS_DESKTOP_EXPORT || isTauriRuntime()) {
+      setLastCompile({
+        status: "UNSUPPORTED",
+        diagnostics: [{
+          code: "LOCAL_ENGINE_ONLY",
+          level: "INFO",
+          message: "ZTerminal Desktop runs Python strategies locally via Strategy Developer (127.0.0.1:47321) with zero server compute.",
+        }],
+      });
+      appendLog("LOCAL ONLY · use Strategy Developer for local Python execution");
+      return;
+    }
     setBusy("validate");
     try {
       const response = await fetch("/api/research/artifacts/validate", {
@@ -118,6 +130,10 @@ export function BottomDock() {
   };
 
   const runBacktest = async () => {
+    if (IS_DESKTOP_EXPORT || isTauriRuntime()) {
+      appendLog("LOCAL ONLY · run backtests in Strategy Developer (127.0.0.1:47321) with zero server compute");
+      return;
+    }
     if (!lastCompile?.artifactId) {
       appendLog("BLOCKED · validate a Python artifact before requesting a research job");
       return;

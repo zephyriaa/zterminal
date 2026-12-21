@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { PublicMarketDataProvider, normalizeSymbolForProvider, type StreamEvent } from "../src/lib/market/public-stream";
 import { normalizeOkxInstrument } from "../src/lib/market/okx";
 import { restoreCachedChartHistory } from "../src/lib/market/bar-cache";
+import { fetchBarsDeduplicated } from "../src/lib/market/bars-dedup";
 import { chartHistoryRange } from "../src/lib/market/chart-data";
 import { registerRuntimeContracts } from "../src/lib/market/contracts";
 import { OrderFlowSession } from "../src/lib/market/order-flow-session";
@@ -458,4 +461,99 @@ test("formatDesktopError handles Error instances, Tauri string rejections, and e
   assert.equal(formatDesktopError("   \n  ", fallback), fallback);
   assert.equal(formatDesktopError({ unexpected: true }, fallback), fallback);
   assert.equal(formatDesktopError(null, fallback), fallback);
+});
+
+test("fetchBarsDeduplicated blocks /api/bars fallback inside Tauri desktop runtime", async () => {
+  const originalWindow = (globalThis as unknown as { window?: unknown }).window;
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  (globalThis as unknown as { window: unknown }).window = { __TAURI_INTERNALS__: {} };
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    throw new Error("Unexpected network fetch");
+  }) as typeof fetch;
+  try {
+    await assert.rejects(
+      () => fetchBarsDeduplicated("coinbase", "BTCUSD", "1m", Date.now(), 100),
+      /Direct local market history is unavailable/,
+    );
+    assert.equal(fetchCalls, 0);
+  } finally {
+    (globalThis as unknown as { window: unknown }).window = originalWindow;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("tauri.conf.json CSP blocks direct ZTerminal server requests while allowing local Python engine", () => {
+  const confPath = path.join(process.cwd(), "src-tauri/tauri.conf.json");
+  const conf = JSON.parse(fs.readFileSync(confPath, "utf8")) as {
+    app: { security: { csp: string; devCsp: string } };
+  };
+  for (const [name, policy] of [
+    ["csp", conf.app.security.csp],
+    ["devCsp", conf.app.security.devCsp],
+  ] as const) {
+    assert.ok(
+      !policy.includes("https://zterminal.dpdns.org"),
+      `${name} must not permit direct webview requests to https://zterminal.dpdns.org`,
+    );
+    assert.ok(
+      policy.includes("http://127.0.0.1:47321"),
+      `${name} must allow loopback local Python engine on http://127.0.0.1:47321`,
+    );
+  }
+});
+
+test("desktop modules guard against unguarded /api/* server fallbacks", () => {
+  const root = process.cwd();
+  const guardedFiles = [
+    "src/lib/market/bars-dedup.ts",
+    "src/hooks/use-contract-catalog.ts",
+    "src/components/terminal/workstation-dock.tsx",
+    "src/components/views/python-strategy-view.tsx",
+    "src/components/views/markets-view.tsx",
+    "src/components/views/chart-view.tsx",
+    "src/components/views/secondary-views.tsx",
+    "src/components/terminal/economic-calendar/economic-calendar-table.tsx",
+  ];
+  for (const rel of guardedFiles) {
+    const content = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.ok(
+      content.includes("IS_DESKTOP_EXPORT") && content.includes("isTauriRuntime"),
+      `${rel} must import and check both IS_DESKTOP_EXPORT and isTauriRuntime`,
+    );
+    const firstGuard = Math.min(
+      content.indexOf("IS_DESKTOP_EXPORT"),
+      content.indexOf("isTauriRuntime"),
+    );
+    const apiMatches = [...content.matchAll(/(?:fetch\(\s*|const\s+url\s*=\s*)[`"']\/api\//g)];
+    assert.ok(apiMatches.length > 0, `${rel} expected at least one guarded /api/ fetch call`);
+    for (const match of apiMatches) {
+      const idx = match.index ?? -1;
+      const before = content.slice(Math.max(0, idx - 1000), idx);
+      assert.ok(
+        firstGuard >= 0 && (before.includes("IS_DESKTOP_EXPORT") || before.includes("isTauriRuntime")),
+        `${rel} has an unguarded /api/ request near offset ${idx}`,
+      );
+    }
+  }
+});
+
+test("research workbench and report present built-in local Python engine UX on desktop", () => {
+  const root = process.cwd();
+  const workbench = fs.readFileSync(path.join(root, "src/components/terminal/research-workbench.tsx"), "utf8");
+  const report = fs.readFileSync(path.join(root, "src/components/terminal/research-report.tsx"), "utf8");
+
+  assert.ok(workbench.includes("Built-in Python Engine"), "workbench must label built-in local engine on desktop");
+  assert.ok(/zero server/i.test(workbench), "workbench must clarify zero server compute on desktop");
+  assert.ok(
+    workbench.includes("<details") && workbench.includes("Manual pairing code (advanced)"),
+    "workbench must tuck manual pairing code inside <details> on desktop",
+  );
+
+  assert.ok(
+    report.includes("recoverResearchDrafts") && report.includes("useResearch.getState().connect()"),
+    "report must auto-connect the local Python engine on desktop",
+  );
+  assert.ok(/Zero server compute/i.test(report), "report empty state must clarify zero server compute on desktop");
 });

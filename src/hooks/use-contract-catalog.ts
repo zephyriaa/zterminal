@@ -5,6 +5,7 @@ import type { ContractMetadata } from "@/lib/market/types";
 import { useWorkspace } from "@/stores/workspace";
 import { fetchPublicCatalogue, DIRECT_VENUES, type DirectVenue } from "@/lib/market/public-data";
 import { registerRuntimeContracts } from "@/lib/market/contracts";
+import { IS_DESKTOP_EXPORT, isTauriRuntime } from "@/lib/desktop/runtime";
 
 export type ContractCatalogue = {
   provider?: string;
@@ -38,6 +39,14 @@ async function fetchCatalogueSingleton(provider: string): Promise<ContractCatalo
         const catalogue: ContractCatalogue = { provider, environment: "live", state: "verified", verified: true, contracts, loading: false };
         cachedCatalogues.set(provider, { at: Date.now(), catalogue });
         return catalogue;
+      }
+      if (IS_DESKTOP_EXPORT || isTauriRuntime()) {
+        return {
+          provider,
+          contracts: [],
+          loading: false,
+          error: `Direct local contract catalogue is unavailable for provider "${provider}".`,
+        };
       }
       const response = await fetch(`/api/contracts?provider=${encodeURIComponent(provider)}`, {
         headers: { Accept: "application/json" },
