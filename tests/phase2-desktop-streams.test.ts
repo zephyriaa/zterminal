@@ -9,7 +9,7 @@ import { OrderFlowSession } from "../src/lib/market/order-flow-session";
 import { tradeNotional } from "../src/lib/market/trade-units";
 import { capabilities, HelperError } from "../src/lib/local-research/client";
 import { isPairingInfoUsable, resolveHelperConnectError } from "../src/stores/research";
-import { notifyNativeAuthChanged } from "../src/lib/desktop/runtime";
+import { formatDesktopError, notifyNativeAuthChanged } from "../src/lib/desktop/runtime";
 import type { BarsResult, ContractMetadata, TradeEvent } from "../src/lib/market/types";
 
 class MockWebSocket {
@@ -448,4 +448,14 @@ test("isPairingInfoUsable rejects missing, consumed, locked, and expired pairing
   assert.equal(isPairingInfoUsable({ code: "12345678", expiresAt: now, consumed: false, locked: false }, now), false);
   assert.equal(isPairingInfoUsable({ code: "12345678", expiresAt: now - 1, consumed: false, locked: false }, now), false);
   assert.equal(isPairingInfoUsable({ code: "12345678", expiresAt: now + 1, consumed: false, locked: false }, now), true);
+});
+
+test("formatDesktopError handles Error instances, Tauri string rejections, and empty/unknown values", () => {
+  const fallback = "Fallback sign-in error";
+  assert.equal(formatDesktopError(new Error("Boom"), fallback), "Boom");
+  assert.equal(formatDesktopError(new Error("   "), fallback), fallback);
+  assert.equal(formatDesktopError("Desktop sign-in is disabled (HTTP 503)", fallback), "Desktop sign-in is disabled (HTTP 503)");
+  assert.equal(formatDesktopError("   \n  ", fallback), fallback);
+  assert.equal(formatDesktopError({ unexpected: true }, fallback), fallback);
+  assert.equal(formatDesktopError(null, fallback), fallback);
 });

@@ -4,7 +4,7 @@ import { signIn, signOut, useSession } from "next-auth/react";
 import { LogIn, LogOut, RefreshCw, UserRound } from "lucide-react";
 import { useAuthHealth } from "@/components/auth/session-provider";
 import { authErrorMessage } from "@/lib/auth-policy";
-import { isTauriRuntime, notifyNativeAuthChanged, signOutNative, startNativeSignIn } from "@/lib/desktop/runtime";
+import { formatDesktopError, isTauriRuntime, notifyNativeAuthChanged, signOutNative, startNativeSignIn } from "@/lib/desktop/runtime";
 
 export function WorkspaceAccount() {
   const { data: session, status, update } = useSession(), health = useAuthHealth();
@@ -23,7 +23,7 @@ export function WorkspaceAccount() {
       if (signin) await signIn("google", { callbackUrl: window.location.pathname });
       else { await signOut({ redirect: false, callbackUrl: "/workspaces" }); await update(); }
     } catch (err) {
-      setError(err instanceof Error && isTauriRuntime() ? err.message : "Account connection failed. Try again; local workspaces remain available.");
+      setError(isTauriRuntime() ? formatDesktopError(err, "Account connection failed. Try again; local workspaces remain available.") : "Account connection failed. Try again; local workspaces remain available.");
     }
     finally { setBusy(false); }
   };

@@ -257,3 +257,32 @@ test("native identity boundaries use real isolated database transactions; no rea
     });
   } finally { await db.$disconnect(); await rm(root, { recursive: true, force: true }); }
 });
+
+test("native auth production config, loopback form-action CSP, and idempotent Postgres SQL", async () => {
+  const wranglerRaw = await readFile("wrangler.jsonc", "utf-8");
+  const wrangler = JSON.parse(wranglerRaw) as { vars?: Record<string, string> };
+  assert.equal(wrangler.vars?.ZTERMINAL_NATIVE_AUTH_ENABLED, "1");
+
+  const nextConfigRaw = await readFile("next.config.ts", "utf-8");
+  assert.match(nextConfigRaw, /source:\s*["']\/api\/native\/auth\/authorize["']/);
+  assert.match(nextConfigRaw, /form-action 'self' http:\/\/127\.0\.0\.1:\*/);
+
+  const { nativeHtml } = await import("../src/lib/native-auth-http");
+  const defaultHtml = nativeHtml("<p>test</p>");
+  assert.match(defaultHtml.headers.get("content-security-policy") ?? "", /form-action 'self';/);
+  const loopbackHtml = nativeHtml("<p>test</p>", "'self' http://127.0.0.1:51001");
+  assert.match(
+    loopbackHtml.headers.get("content-security-policy") ?? "",
+    /form-action 'self' http:\/\/127\.0\.0\.1:51001;/,
+  );
+
+  const sql = await readFile("prisma/native-auth.postgresql.sql", "utf-8");
+  const createTableMatches = sql.match(/CREATE TABLE\b/g) ?? [];
+  const createTableIfNotExists = sql.match(/CREATE TABLE IF NOT EXISTS\b/g) ?? [];
+  assert.equal(createTableMatches.length, 3);
+  assert.equal(createTableIfNotExists.length, 3);
+  const createIndexMatches = sql.match(/CREATE (?:UNIQUE )?INDEX\b/g) ?? [];
+  const createIndexIfNotExists = sql.match(/CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\b/g) ?? [];
+  assert.equal(createIndexMatches.length, 6);
+  assert.equal(createIndexIfNotExists.length, 6);
+});

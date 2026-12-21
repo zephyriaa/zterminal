@@ -50,6 +50,18 @@ const baseConfig: NextConfig = {
         headers: securityHeaders,
       },
       {
+        source: "/api/native/auth/authorize",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'",
+          },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "no-store" },
+        ],
+      },
+      {
         // Public landing page: revalidate in browser on fresh session, but allow Cloudflare Edge
         // to cache the prerendered static shell (s-maxage) without invoking the Worker repeatedly.
         source: "/",

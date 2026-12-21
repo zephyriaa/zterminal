@@ -399,6 +399,20 @@ fn http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
         .map_err(|e| format!("Failed to initialize HTTPS client: {e}"))
 }
 
+pub(crate) fn check_native_auth_preflight_status(status: u16, origin: &str) -> Result<(), String> {
+    if status == 200 {
+        return Ok(());
+    }
+    if status == 503 {
+        return Err(format!(
+            "Desktop sign-in is disabled on {origin} (HTTP 503). Deploy the updated server with ZTERMINAL_NATIVE_AUTH_ENABLED=1 and prisma/native-auth.postgresql.sql, or continue offline."
+        ));
+    }
+    Err(format!(
+        "Desktop sign-in service on {origin} returned HTTP {status}. Try again later or continue offline."
+    ))
+}
+
 async fn write_callback_http_response(
     stream: &mut tokio::net::TcpStream,
     status_line: &str,
@@ -537,6 +551,17 @@ impl AuthManager {
     pub async fn start_sign_in(&self, app: &AppHandle) -> Result<NativeSessionPublic, String> {
         let _sign_in_guard = self.sign_in_lock.lock().await;
 
+        let origin = resolve_site_origin();
+        let preflight_client = http_client(8)?;
+        let preflight = preflight_client
+            .get(format!("{origin}/api/native/auth"))
+            .send()
+            .await
+            .map_err(|e| {
+                format!("Cannot reach {origin} for sign-in: {e}. Check your connection or continue offline.")
+            })?;
+        check_native_auth_preflight_status(preflight.status().as_u16(), &origin)?;
+
         let verifier = generate_opaque_43();
         let challenge = pkce_s256_challenge(&verifier);
         let state = generate_opaque_43();
@@ -549,7 +574,6 @@ impl AuthManager {
             return Err("Invalid ephemeral loopback callback port".into());
         }
         let redirect_uri = format!("http://127.0.0.1:{port}/native/callback");
-        let origin = resolve_site_origin();
 
         let mut authorize_url = url::Url::parse(&format!("{origin}/api/native/auth/authorize"))
             .map_err(|e| format!("Invalid site origin URL: {e}"))?;
@@ -946,5 +970,18 @@ mod tests {
             "older"
         );
         assert_eq!(select_freshest_session(None, None), None);
+    }
+
+    #[test]
+    fn validates_native_auth_preflight_status() {
+        let origin = "https://zterminal.dpdns.org";
+        assert!(check_native_auth_preflight_status(200, origin).is_ok());
+
+        let err_503 = check_native_auth_preflight_status(503, origin).unwrap_err();
+        assert!(err_503.contains("503"));
+        assert!(err_503.contains("ZTERMINAL_NATIVE_AUTH_ENABLED=1"));
+
+        let err_500 = check_native_auth_preflight_status(500, origin).unwrap_err();
+        assert!(err_500.contains("HTTP 500"));
     }
 }

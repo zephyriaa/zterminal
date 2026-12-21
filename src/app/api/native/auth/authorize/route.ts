@@ -19,7 +19,8 @@ export async function GET(request: Request) {
     const disclosure = input.client_id === NATIVE_LINUX_CLIENT
       ? "This connects your account identity and named cloud workspace synchronization to this Linux app. It does not upload local datasets or connect a market-data provider."
       : "This connects your account identity to this Windows app. It does not upload workspaces, datasets or studies, or connect a market-data provider.";
-    return nativeHtml(`<h1>Connect ${html(appName)}</h1><p>Continue as ${html(user.name)}?</p><p>${html(disclosure)}</p><form method="post"><input type="hidden" name="consent" value="${html(consent)}"><button name="decision" value="approve">Connect this device</button><button name="decision" value="deny">Cancel</button></form><p><a href="/api/native/auth/devices">Manage connected desktop devices</a></p>`);
+    const formAction = `'self' ${new URL(input.redirect_uri).origin}`;
+    return nativeHtml(`<h1>Connect ${html(appName)}</h1><p>Continue as ${html(user.name)}?</p><p>${html(disclosure)}</p><form method="post"><input type="hidden" name="consent" value="${html(consent)}"><button name="decision" value="approve">Connect this device</button><button name="decision" value="deny">Cancel</button></form><p><a href="/api/native/auth/devices">Manage connected desktop devices</a></p>`, formAction);
   } catch { return nativeFailure(503); }
 }
 export async function POST(request: Request) {

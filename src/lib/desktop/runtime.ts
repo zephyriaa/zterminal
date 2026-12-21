@@ -12,6 +12,12 @@ declare global {
   }
 }
 
+export function formatDesktopError(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) return err.message;
+  if (typeof err === "string" && err.trim()) return err;
+  return fallback;
+}
+
 export function isTauriRuntime(): boolean {
   return (
     typeof window !== "undefined" &&

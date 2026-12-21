@@ -27,6 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   cloudApiRequest,
+  formatDesktopError,
   isTauriRuntime,
   notifyNativeAuthChanged,
   signOutNative,
@@ -145,7 +146,7 @@ export function AccountPanel({
         notifyNativeAuthChanged();
         await updateSession();
       } catch (err) {
-        setAuthError(err instanceof Error ? err.message : "We couldn't start Google sign-in. Please try again.");
+        setAuthError(formatDesktopError(err, "We couldn't start Google sign-in. Please try again."));
       } finally {
         setSigningIn(false);
       }
