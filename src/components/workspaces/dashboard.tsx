@@ -12,6 +12,11 @@ import { createWorkspaceBackup, prepareWorkspaceImport } from "@/lib/workspaces/
 import { draftStorage, flushDraftWrites } from "@/lib/local-research/drafts";
 import { editClosedWorkspace } from "@/lib/workspaces/edit-lock";
 import { IS_DESKTOP_EXPORT, isTauriRuntime, openWorkspaceWindow, saveExportFile, workspaceHref } from "@/lib/desktop/runtime";
+import {
+  DesktopWindowControls,
+  handleDesktopHeaderMouseDown,
+  useDesktopIntegratedHeader,
+} from "@/components/desktop/desktop-titlebar";
 import { WorkspaceAccount } from "./account";
 import styles from "./dashboard.module.css";
 
@@ -25,6 +30,7 @@ async function exportBackup(data: unknown, filename = "zterminal-workspace-recov
 }
 export function WorkspaceDashboard() {
   const { data: session } = useSession(), ownerId = (session?.user as { id?: string } | undefined)?.id ?? null;
+  const integratedDesktop = useDesktopIntegratedHeader();
   const [items, setItems] = useState<WorkspaceSummary[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [cloudStatus, setCloudStatus] = useState("On this device"), [query, setQuery] = useState(""), [sort, setSort] = useState("recent");
   const [creating, setCreating] = useState(false), [busy, setBusy] = useState(false), [created, setCreated] = useState<string | null>(null);
@@ -110,7 +116,16 @@ export function WorkspaceDashboard() {
   const visible = items.filter(item => `${item.name} ${item.symbol} ${STARTERS[item.starter]?.name ?? ""}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : Math.max(b.lastOpenedAt, b.updatedAt)-Math.max(a.lastOpenedAt, a.updatedAt));
 
   return <div className={styles.page}>
-    <header className={styles.header}><Link href="/" className={styles.brand}><Image src="/brand/app-icon.svg" width={26} height={26} alt="" unoptimized />ZTerminal</Link><div className={styles.headerRight}><Link href="/research/example">Example report</Link><Link href="/docs">Help</Link><WorkspaceAccount /></div></header>
+    <header
+      className={styles.header}
+      onMouseDown={handleDesktopHeaderMouseDown}
+      data-tauri-drag-region={integratedDesktop ? "" : undefined}
+    >
+      <Link href="/" className={styles.brand}><Image src="/brand/app-icon.svg" width={26} height={26} alt="" unoptimized />{integratedDesktop ? "ZTerminal - Linux" : "ZTerminal"}</Link>
+      <div className={styles.dragSpacer} data-tauri-drag-region={integratedDesktop ? "" : undefined} aria-hidden="true" />
+      <div className={styles.headerRight}><Link href="/research/example">Example report</Link><Link href="/docs">Help</Link><WorkspaceAccount /></div>
+      <DesktopWindowControls className="ml-1 border-l border-white/[0.08]" />
+    </header>
     <main className={styles.main}>
       <div className={styles.heading}><div><h1>Workspaces</h1><p>Your charts, tools and research. Ready when you are.</p></div><button className={styles.primary} onClick={() => { setCreating(value => !value); setCreated(null); }}>{creating ? <X size={17} /> : <Plus size={17} />}{creating ? "Cancel" : "Create workspace"}</button></div>
       <div className={styles.notice} role="status"><Monitor size={15} /><span>{cloudStatus}. Local workspaces do not require an account. Back up before clearing browser data.</span></div>

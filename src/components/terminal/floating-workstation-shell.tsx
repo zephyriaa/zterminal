@@ -28,6 +28,11 @@ import { TerminalAppearanceBridge } from "./terminal-appearance-bridge";
 import { useTerminalAppearance } from "@/stores/terminal-appearance";
 import { PANEL_DEFINITIONS, WORKSPACE_LAYOUT_KEY, type DockPanelId } from "@/lib/workspace-dock-layout";
 import { useWorkspaceDockSession } from "@/components/workspaces/session-context";
+import {
+  DesktopWindowControls,
+  handleDesktopHeaderMouseDown,
+  useDesktopIntegratedHeader,
+} from "@/components/desktop/desktop-titlebar";
 
 /**
  * The public terminal uses one reference-led windowed workstation. Existing P0
@@ -49,6 +54,7 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
   const { provider, dataStatus } = useMarketStream(symbol, { trades: 1, depth: false });
   const [accountOpen, setAccountOpen] = useState(false);
   const material = useTerminalAppearance(state => state.appearance.material);
+  const integratedDesktop = useDesktopIntegratedHeader();
   useEffect(() => {
     document.body.dataset.terminal = "true";
     const params = new URLSearchParams(window.location.search);
@@ -66,7 +72,12 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
   return (
     <div data-terminal-material={material} className="zt-reference-terminal h-[100dvh] w-screen overflow-hidden text-foreground">
       <TerminalAppearanceBridge />{!managed && <CloudSyncBridge />}{!readOnly && <><CommandPalette /><TerminalShortcuts /></>}
-      <header className="zt-reference-header" aria-label="Terminal header">
+      <header
+        className="zt-reference-header"
+        aria-label="Terminal header"
+        onMouseDown={handleDesktopHeaderMouseDown}
+        data-tauri-drag-region={integratedDesktop ? "" : undefined}
+      >
         <div className="contents" inert={readOnly}>
         <button type="button" className="zt-reference-mark" onClick={() => dock.focusPanel("chart")} aria-label="Focus chart workspace" title="Chart workspace">
           <Image src="/brand/app-icon.svg" alt="" width={24} height={24} priority unoptimized />
@@ -76,7 +87,8 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
         <InstrumentPicker />
         </div>
         {workspaceControls ?? <div className="zt-workspace-label hidden lg:block"><b>{name ?? "RESEARCH WORKSPACE"}</b><span>Write / backtest / inspect</span></div>}
-        <div className="ml-auto flex items-center gap-1.5" inert={readOnly}>
+        <div className="h-full min-w-[24px] flex-1" data-tauri-drag-region={integratedDesktop ? "" : undefined} aria-hidden="true" />
+        <div className="flex h-full shrink-0 items-center gap-1.5" inert={readOnly}>
           {managed && <details className="ws-add-panel"><summary aria-label="Add panel"><Plus size={15} /><span>Add panel</span></summary><div>{Object.entries(PANEL_DEFINITIONS).map(([id, panel]) => <button key={id} onClick={event => { dock.openPanel(id as DockPanelId); event.currentTarget.closest("details")?.removeAttribute("open"); }}>{panel.title}</button>)}</div></details>}
           <button type="button" className="zt-header-icon" onClick={() => dock.openPanel("calendar")} aria-label="Open economic calendar" title="Economic calendar"><CalendarDays /></button>
           <button type="button" className="zt-header-icon" onClick={() => dock.openPanel("strategy")} aria-label="Open Python strategy developer" title="Python strategy developer"><Code2 /></button>
@@ -85,6 +97,7 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
           <button type="button" className="zt-research-account" onClick={() => setAccountOpen((open) => !open)} aria-expanded={accountOpen} aria-label="Open research account information">{session?.user?.image ? <img src={session.user.image} alt="" referrerPolicy="no-referrer" /> : <span aria-hidden="true">{status === "authenticated" ? displayName[0].toUpperCase() : "○"}</span>}<div className="hidden sm:block"><b>{status === "authenticated" ? displayName : authHealth.phase === "error" ? "Session unavailable" : status === "loading" ? "Checking session…" : "Local workspace"}</b><small>{status === "authenticated" ? syncStatus : authHealth.phase === "error" ? "Retry account verification" : status === "loading" ? "" : "On this device"}</small></div></button>
           {accountOpen && <AccountPanel symbol={symbol} provider={provider} dataStatus={dataStatus} onClose={() => setAccountOpen(false)} />}
         </div>
+        <DesktopWindowControls className="ml-1 border-l border-white/[0.08]" />
       </header>
       <div className={cn("zt-reference-body", sidebarCollapsed && "is-collapsed")} data-sidebar-collapsed={sidebarCollapsed} inert={readOnly}>
         <ResearchSidebar />

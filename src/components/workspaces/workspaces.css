@@ -23,7 +23,7 @@
 .ws-add-panel { position:relative; font-size:12px; }
 .ws-add-panel summary { display:flex; align-items:center; gap:6px; cursor:pointer; padding:7px 10px; border:1px solid #55445f; border-radius:4px; list-style:none; white-space:nowrap; }
 .ws-add-panel summary::-webkit-details-marker { display:none; }
-.ws-add-panel > div { position:absolute; top:40px; right:0; width:220px; padding:5px; border:1px solid #55445f; border-radius:6px; background:#211b2a; box-shadow:0 8px 24px #0006; z-index:100; }
+.ws-add-panel > div { position:absolute; top:calc(100% + 6px); right:0; width:220px; padding:5px; border:1px solid #55445f; border-radius:6px; background:#211b2a; box-shadow:0 8px 24px #0006; z-index:100; }
 .ws-add-panel button { display:block; width:100%; padding:9px 10px; text-align:left; border:0; border-radius:3px; cursor:pointer; }
 .ws-add-panel button:hover { background:#3b2b4e; }
 .ws-canvas[aria-readonly=true] { opacity:.72; }
@@ -37,3 +37,5 @@
 .ws-recovery label { display:grid; gap:8px; margin:24px 0; }
 .ws-recovery select { background:#1b1923; border:1px solid #55445f; border-radius:4px; padding:10px; max-width:320px; }
 @media(max-width:760px) { .ws-workspace-trigger { padding:5px; } .ws-workspace-trigger span,.ws-add-panel summary span,.ws-canvas .zt-reference-header .zt-header-icon { display:none; } }
+html[data-desktop-chrome="true"][data-desktop-integrated-header="true"] .ws-workspace-trigger { min-height:26px; height:26px; padding:0 8px; }
+html[data-desktop-chrome="true"][data-desktop-integrated-header="true"] .ws-add-panel summary { height:26px; padding:0 9px; }

@@ -956,6 +956,23 @@ html.lenis, html.lenis body {
 html[data-desktop-chrome="true"] { --zt-desktop-bar: 28px; }
 html[data-desktop-chrome="true"] body { padding-top: var(--zt-desktop-bar); }
 html[data-desktop-chrome="true"] .zt-reference-terminal { height: calc(100dvh - var(--zt-desktop-bar)) !important; }
+html[data-desktop-chrome="true"][data-desktop-integrated-header="true"] { --zt-desktop-bar: 0px; }
+html[data-desktop-chrome="true"][data-desktop-integrated-header="true"] .zt-reference-header {
+  height: 38px !important;
+  padding: 0 0 0 10px;
+  gap: 8px;
+  user-select: none;
+}
+html[data-desktop-chrome="true"][data-desktop-integrated-header="true"] .zt-reference-body {
+  height: calc(100dvh - 38px);
+}
+html[data-desktop-chrome="true"][data-desktop-integrated-header="true"] .zt-instrument-picker-trigger {
+  height: 26px;
+}
+html[data-desktop-chrome="true"][data-desktop-integrated-header="true"] .zt-account-panel {
+  top: calc(100% + 4px);
+  right: 114px;
+}
 
 .zt-reference-body { display:grid; grid-template-columns:auto minmax(0,1fr); height:calc(100dvh - var(--zt-desktop-bar) - 44px - 28px); }
 .zt-reference-body.is-collapsed { grid-template-columns:42px minmax(0,1fr); }

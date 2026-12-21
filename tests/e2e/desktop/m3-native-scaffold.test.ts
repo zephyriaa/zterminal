@@ -192,3 +192,70 @@ test("Frameless compact 28px desktop titlebar configuration and component contra
     assert.ok(titlebar.includes(snippet), `desktop-titlebar.tsx must wire ${snippet}`);
   }
 });
+
+test("M3 - unified TradingView-style integrated desktop header", () => {
+  const titlebar = fs.readFileSync(
+    path.join(PATHS.projectRoot, "src/components/desktop/desktop-titlebar.tsx"),
+    "utf-8",
+  );
+  for (const symbol of [
+    "export function DesktopWindowControls",
+    "export function useDesktopIntegratedHeader",
+    "export function handleDesktopHeaderMouseDown",
+    "desktopIntegratedHeader",
+    "RESIZE_HANDLES",
+  ]) {
+    assert.ok(titlebar.includes(symbol), `desktop-titlebar.tsx must include ${symbol}`);
+  }
+  assert.ok(
+    titlebar.includes("!integrated"),
+    "desktop-titlebar.tsx must hide standalone bar when an integrated header is mounted",
+  );
+
+  const shell = fs.readFileSync(
+    path.join(PATHS.projectRoot, "src/components/terminal/floating-workstation-shell.tsx"),
+    "utf-8",
+  );
+  assert.ok(shell.includes("useDesktopIntegratedHeader"), "floating-workstation-shell.tsx must use useDesktopIntegratedHeader");
+  assert.ok(shell.includes("handleDesktopHeaderMouseDown"), "floating-workstation-shell.tsx must wire handleDesktopHeaderMouseDown");
+  assert.ok(shell.includes("data-tauri-drag-region"), "floating-workstation-shell.tsx must expose data-tauri-drag-region");
+  const inertIdx = shell.indexOf("inert={readOnly}");
+  const controlsIdx = shell.indexOf("<DesktopWindowControls");
+  const headerCloseIdx = shell.indexOf("</header>");
+  assert.ok(controlsIdx > 0 && controlsIdx < headerCloseIdx, "DesktopWindowControls must render inside <header>");
+  const lastInertIdx = shell.lastIndexOf("inert={readOnly}", headerCloseIdx);
+  assert.ok(
+    lastInertIdx >= 0 && controlsIdx > lastInertIdx,
+    "DesktopWindowControls must render after (outside) the inert={readOnly} right-actions container",
+  );
+  const rightActionsCloseIdx = shell.indexOf("</div>", lastInertIdx);
+  assert.ok(
+    inertIdx >= 0 && controlsIdx > rightActionsCloseIdx,
+    "DesktopWindowControls must sit outside the inert={readOnly} <div>",
+  );
+
+  const dashboard = fs.readFileSync(
+    path.join(PATHS.projectRoot, "src/components/workspaces/dashboard.tsx"),
+    "utf-8",
+  );
+  assert.ok(dashboard.includes("useDesktopIntegratedHeader"), "dashboard.tsx must use useDesktopIntegratedHeader");
+  assert.ok(dashboard.includes("handleDesktopHeaderMouseDown"), "dashboard.tsx must wire handleDesktopHeaderMouseDown");
+  assert.ok(
+    dashboard.includes("<DesktopWindowControls") && dashboard.indexOf("<DesktopWindowControls") < dashboard.indexOf("</header>"),
+    "dashboard.tsx must render DesktopWindowControls inside <header>",
+  );
+
+  const globals = fs.readFileSync(path.join(PATHS.projectRoot, "src/app/globals.css"), "utf-8");
+  assert.ok(
+    globals.includes('html[data-desktop-chrome="true"][data-desktop-integrated-header="true"]'),
+    "globals.css must define integrated desktop header rules",
+  );
+  assert.ok(
+    globals.includes("--zt-desktop-bar: 0px"),
+    "globals.css must collapse --zt-desktop-bar to 0px when integrated",
+  );
+  assert.ok(
+    globals.includes("height: 38px !important;"),
+    "globals.css must size integrated .zt-reference-header to 38px",
+  );
+});
