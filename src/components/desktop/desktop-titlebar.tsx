@@ -91,7 +91,7 @@ export function DesktopTitlebar() {
             className="h-3.5 w-3.5 shrink-0 rounded-[3px]"
           />
           <span className="truncate text-[11px] font-medium leading-none tracking-[0.02em] text-[#cfc9dc]">
-            ZTerminal
+            ZTerminal - Linux
           </span>
         </div>
 

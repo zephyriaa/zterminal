@@ -28,9 +28,10 @@ fn focus_or_recreate_primary_window<R: Runtime>(app: &AppHandle<R>) {
     }
 
     if let Ok(window) = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("workspaces".into()))
-        .title("ZTerminal — Quantitative Workstation")
+        .title("ZTerminal - Linux")
         .inner_size(1440.0, 900.0)
         .min_inner_size(1024.0, 680.0)
+        .decorations(false)
         .build()
     {
         let _ = window.show();
@@ -72,7 +73,7 @@ pub fn create_tray<R: Runtime>(app: &AppHandle<R>) -> Result<TrayIcon<R>, Box<dy
     };
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
-        .tooltip("ZTerminal — Quantitative Workstation")
+        .tooltip("ZTerminal - Linux")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {

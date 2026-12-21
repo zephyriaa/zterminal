@@ -291,7 +291,7 @@ pub fn open_workspace_window(
         &label,
         WebviewUrl::App(format!("workspaces/session?id={normalized}").into()),
     )
-    .title("ZTerminal — Workspace")
+    .title("ZTerminal - Linux — Workspace")
     .inner_size(1440.0, 900.0)
     .min_inner_size(1024.0, 680.0)
     .decorations(false)
@@ -316,7 +316,7 @@ pub fn focus_main_window(app: tauri::AppHandle, window: WebviewWindow) -> Result
     }
     let main_window =
         WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("workspaces".into()))
-            .title("ZTerminal — Quantitative Workstation")
+            .title("ZTerminal - Linux")
             .inner_size(1440.0, 900.0)
             .min_inner_size(1024.0, 680.0)
             .decorations(false)

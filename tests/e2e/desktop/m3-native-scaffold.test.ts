@@ -165,6 +165,10 @@ test("Frameless compact 28px desktop titlebar configuration and component contra
   const conf = readJsonSafe(path.join(PATHS.projectRoot, "src-tauri/tauri.conf.json"));
   const mainWin = conf.app.windows.find((w: { label: string }) => w.label === "main");
   assert.equal(mainWin?.decorations, false, "main window must disable chunky native OS decorations");
+  assert.equal(mainWin?.title, "ZTerminal - Linux", "main window title must be ZTerminal - Linux");
+
+  const desktopTemplate = fs.readFileSync(path.join(PATHS.projectRoot, "src-tauri/linux/zterminal.desktop.hbs"), "utf-8");
+  assert.ok(desktopTemplate.includes("Name=ZTerminal - Linux"), "desktop entry must declare Name=ZTerminal - Linux");
 
   const cap = readJsonSafe(PATHS.tauriCapabilities);
   assert.ok(cap.permissions.includes("core:window:allow-start-dragging"), "must allow native window dragging");
@@ -177,6 +181,7 @@ test("Frameless compact 28px desktop titlebar configuration and component contra
   const titlebarPath = path.join(PATHS.projectRoot, "src/components/desktop/desktop-titlebar.tsx");
   assert.ok(fs.existsSync(titlebarPath), "src/components/desktop/desktop-titlebar.tsx must exist");
   const titlebar = fs.readFileSync(titlebarPath, "utf-8");
+  assert.ok(titlebar.includes("ZTerminal - Linux"), "desktop-titlebar.tsx must display ZTerminal - Linux");
   for (const snippet of [
     "minimizeDesktopWindow",
     "toggleMaximizeDesktopWindow",
