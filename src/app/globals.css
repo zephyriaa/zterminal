@@ -66,6 +66,7 @@
    ========================================================================= */
 :root {
   --radius: 0.375rem; /* 6px — tight, professional */
+  --zt-desktop-bar: 0px;
 
   /* Light theme (secondary; terminal defaults to dark) */
   --background: oklch(0.985 0.002 95);
@@ -952,7 +953,11 @@ html.lenis, html.lenis body {
 .zt-research-account-copy small { color:#71819d; font-size:8px; letter-spacing:.06em; text-transform:uppercase; }
 .zt-research-account-copy small::before { content:"·"; margin-right:4px; color:#4a566d; }
 
-.zt-reference-body { display:grid; grid-template-columns:auto minmax(0,1fr); height:calc(100dvh - 44px - 28px); }
+html[data-desktop-chrome="true"] { --zt-desktop-bar: 28px; }
+html[data-desktop-chrome="true"] body { padding-top: var(--zt-desktop-bar); }
+html[data-desktop-chrome="true"] .zt-reference-terminal { height: calc(100dvh - var(--zt-desktop-bar)) !important; }
+
+.zt-reference-body { display:grid; grid-template-columns:auto minmax(0,1fr); height:calc(100dvh - var(--zt-desktop-bar) - 44px - 28px); }
 .zt-reference-body.is-collapsed { grid-template-columns:42px minmax(0,1fr); }
 
 .zt-bottom-status-bar {
@@ -1207,9 +1212,9 @@ html.lenis, html.lenis body {
 .zt-terminal-preference-actions button:hover { color: #fff; }
 .zt-terminal-preference-actions span { color: #65738b; font-size: 8px; }
 html[data-terminal-density="comfortable"] .zt-reference-header { height: 46px; }
-html[data-terminal-density="comfortable"] .zt-reference-body { height: calc(100dvh - 46px); }
+html[data-terminal-density="comfortable"] .zt-reference-body { height: calc(100dvh - var(--zt-desktop-bar) - 46px); }
 html[data-terminal-density="compact"] .zt-reference-header { height: 42px; }
-html[data-terminal-density="compact"] .zt-reference-body { height: calc(100dvh - 42px); }
+html[data-terminal-density="compact"] .zt-reference-body { height: calc(100dvh - var(--zt-desktop-bar) - 42px); }
 
 .zt-volume-profile { position:absolute; top:42px; right:8px; bottom:24px; z-index:12; display:flex; width:118px; flex-direction:column; justify-content:flex-end; pointer-events:none; opacity:.9; }
 .zt-volume-profile-title { margin-bottom:4px; color:#9c8bd9; font:700 7px/1.2 var(--font-geist-mono,ui-monospace,monospace); letter-spacing:.14em; text-align:right; }

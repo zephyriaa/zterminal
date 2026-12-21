@@ -160,3 +160,30 @@ test("Worker M3 - Asset Assets: Tray and application icons exist in src-tauri/ic
   const icon32Path = path.join(PATHS.projectRoot, "src-tauri/icons/32x32.png");
   assert.ok(fs.existsSync(icon32Path), "src-tauri/icons/32x32.png must exist");
 });
+
+test("Frameless compact 28px desktop titlebar configuration and component contract", () => {
+  const conf = readJsonSafe(path.join(PATHS.projectRoot, "src-tauri/tauri.conf.json"));
+  const mainWin = conf.app.windows.find((w: { label: string }) => w.label === "main");
+  assert.equal(mainWin?.decorations, false, "main window must disable chunky native OS decorations");
+
+  const cap = readJsonSafe(PATHS.tauriCapabilities);
+  assert.ok(cap.permissions.includes("core:window:allow-start-dragging"), "must allow native window dragging");
+  assert.ok(cap.permissions.includes("core:window:allow-start-resize-dragging"), "must allow native window resize dragging");
+
+  const commandsRs = fs.readFileSync(path.join(PATHS.projectRoot, "src-tauri/src/commands.rs"), "utf-8");
+  const decorationsMatches = commandsRs.match(/\.decorations\(false\)/g) ?? [];
+  assert.ok(decorationsMatches.length >= 2, "open_workspace_window and focus_main_window must set .decorations(false)");
+
+  const titlebarPath = path.join(PATHS.projectRoot, "src/components/desktop/desktop-titlebar.tsx");
+  assert.ok(fs.existsSync(titlebarPath), "src/components/desktop/desktop-titlebar.tsx must exist");
+  const titlebar = fs.readFileSync(titlebarPath, "utf-8");
+  for (const snippet of [
+    "minimizeDesktopWindow",
+    "toggleMaximizeDesktopWindow",
+    "closeDesktopWindow",
+    "startDesktopWindowDragging",
+    "startDesktopWindowResize",
+  ]) {
+    assert.ok(titlebar.includes(snippet), `desktop-titlebar.tsx must wire ${snippet}`);
+  }
+});

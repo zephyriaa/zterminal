@@ -202,6 +202,49 @@ export async function cloudApiRequest<T = unknown>(
   });
 }
 
+export type DesktopResizeDirection =
+  | "East"
+  | "North"
+  | "NorthEast"
+  | "NorthWest"
+  | "South"
+  | "SouthEast"
+  | "SouthWest"
+  | "West";
+
+export async function minimizeDesktopWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invokeTauri<void>("minimize_window");
+}
+
+export async function toggleMaximizeDesktopWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invokeTauri<void>("maximize_window");
+}
+
+export async function closeDesktopWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invokeTauri<void>("close_window");
+}
+
+export async function isDesktopWindowMaximized(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  return getCurrentWindow().isMaximized();
+}
+
+export async function startDesktopWindowDragging(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  await getCurrentWindow().startDragging();
+}
+
+export async function startDesktopWindowResize(direction: DesktopResizeDirection): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  await getCurrentWindow().startResizeDragging(direction);
+}
+
 export async function fetchLocalEconomicCalendar(
   from: string,
   to: string,

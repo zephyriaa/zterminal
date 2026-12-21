@@ -294,6 +294,7 @@ pub fn open_workspace_window(
     .title("ZTerminal — Workspace")
     .inner_size(1440.0, 900.0)
     .min_inner_size(1024.0, 680.0)
+    .decorations(false)
     .build()
     .map_err(|e| e.to_string())?;
     let _ = created.show();
@@ -318,6 +319,7 @@ pub fn focus_main_window(app: tauri::AppHandle, window: WebviewWindow) -> Result
             .title("ZTerminal — Quantitative Workstation")
             .inner_size(1440.0, 900.0)
             .min_inner_size(1024.0, 680.0)
+            .decorations(false)
             .build()
             .map_err(|e| e.to_string())?;
     let _ = main_window.show();

@@ -1,4 +1,6 @@
 .page { min-height:100dvh; background:#111017; color:#ddd7e6; font:14px var(--font-geist-sans),sans-serif; color-scheme:dark; }
+:global(html[data-desktop-chrome="true"]) .page { min-height:calc(100dvh - 28px); }
+:global(html[data-desktop-chrome="true"]) .header { min-height:52px; padding:0 24px; }
 .page button,.page select,.page input { font:inherit; }
 .page button,.page select,.page input,.dialog button { border:1px solid #35313f; border-radius:6px; background:#1b1923; color:#ddd7e6; }
 .page button,.dialog button { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:38px; padding:8px 13px; cursor:pointer; transition:background 150ms,border-color 150ms; }
