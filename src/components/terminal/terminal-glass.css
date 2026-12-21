@@ -19,13 +19,14 @@ body[data-terminal="true"] :is(.zt-reference-header, .zt-research-sidebar, .zt-s
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   backdrop-filter: blur(16px) saturate(140%);
 }
-body[data-terminal="true"] .zt-reference-header { border-bottom: 1px solid rgba(196, 224, 249, .3); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .29), 0 9px 25px rgba(0, 0, 0, .34); }
-body[data-terminal="true"] .zt-research-sidebar { border-right: 1px solid rgba(196, 224, 249, .32); box-shadow: inset 1px 0 0 rgba(241, 249, 255, .17), 11px 0 25px rgba(0, 0, 0, .2); }
+body[data-terminal="true"] .zt-reference-header { border-bottom: 1px solid rgba(255, 255, 255, .08); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 4px 18px rgba(0, 0, 0, .28); }
+body[data-terminal="true"] .zt-research-sidebar { border-right: 1px solid rgba(255, 255, 255, .08); box-shadow: inset -1px 0 0 rgba(255, 255, 255, .03); }
 body[data-terminal="true"] .zt-sidebar-tool.is-active { border-radius: 6px; background: linear-gradient(105deg, rgba(135, 187, 227, .3), rgba(88, 118, 173, .14) 65%, rgba(112, 92, 175, .16)); border-color: rgba(173, 222, 251, .43); box-shadow: inset 0 1px 0 rgba(240, 250, 255, .28), 0 5px 16px rgba(0, 0, 0, .2); }
-body[data-terminal="true"] :is(.zt-instrument-picker-trigger, .zt-research-account, .zt-chart-timeframes) { background: linear-gradient(120deg, rgba(116, 152, 196, .17), rgba(48, 60, 91, .12)), rgba(25, 35, 53, .38); border: 1px solid rgba(176, 207, 239, .25); border-radius: 7px; box-shadow: inset 0 1px 0 rgba(242, 248, 255, .15), 0 3px 12px rgba(0, 0, 0, .18); }
-body[data-terminal="true"] :is(.zt-instrument-picker-trigger, .zt-research-account):hover { border-color: rgba(191, 229, 252, .58); background-color: rgba(53, 72, 105, .54); }
-body[data-terminal="true"] .dv-tabs-and-actions-container { border-bottom: 1px solid rgba(179, 207, 235, .29); box-shadow: inset 0 1px 0 rgba(240, 248, 255, .17), 0 5px 14px rgba(0, 0, 0, .18); }
-body[data-terminal="true"] .dv-active-tab { border-radius: 6px 6px 0 0; box-shadow: inset 0 1px 0 rgba(243, 251, 255, .21), inset 1px 0 0 rgba(176, 211, 238, .2); }
+body[data-terminal="true"] :is(.zt-instrument-picker-trigger, .zt-research-account) { background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .09); border-radius: 6px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04); }
+body[data-terminal="true"] .zt-chart-timeframes { padding: 2px; gap: 1px; background: rgba(255, 255, 255, .025); border: 1px solid rgba(255, 255, 255, .08); border-radius: 6px; box-shadow: none; }
+body[data-terminal="true"] :is(.zt-instrument-picker-trigger, .zt-research-account):hover { border-color: color-mix(in srgb, var(--zt-accent, #b5a2e8) 45%, transparent); background-color: rgba(255, 255, 255, .06); }
+body[data-terminal="true"] .dv-tabs-and-actions-container { border-bottom: 1px solid rgba(255, 255, 255, .08); box-shadow: none; }
+body[data-terminal="true"] .dv-active-tab { border-radius: 5px 5px 0 0; box-shadow: inset 0 -2px 0 var(--zt-accent, #b5a2e8), inset 0 1px 0 rgba(255, 255, 255, .07); }
 body[data-terminal="true"] [data-slot="dialog-content"] [data-slot="command"] { background: transparent; }
 body[data-terminal="true"] :is(button, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--zt-glass-focus);
@@ -44,11 +45,11 @@ body[data-terminal="true"] :is(button, input, select, textarea, [tabindex]):focu
   --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
   --dv-tab-divider-color: rgba(177, 200, 227, .12);
   --dv-separator-border: rgba(177, 200, 227, .18);
-  --dv-tabs-and-actions-container-height: 34px;
+  --dv-tabs-and-actions-container-height: 32px;
   --dv-font-family: var(--font-geist-sans), sans-serif;
 }
-.zt-workspace-dock .dv-tab { font-size: 11px; }
-.zt-workspace-dock .dv-active-group > .dv-tabs-and-actions-container { border-top: 1px solid rgba(143, 202, 224, .42); }
+.zt-workspace-dock .dv-tab { font-size: 11px; font-weight: 500; letter-spacing: 0.01em; }
+.zt-workspace-dock .dv-active-group > .dv-tabs-and-actions-container { border-top: 1px solid rgba(255, 255, 255, .06); }
 .zt-dock-panel { height: 100%; width: 100%; min-width: 0; min-height: 0; overflow: auto; background: var(--zt-panel-bg, #10141b); }
 .zt-dock-panel[data-panel-id="chart"] { overflow: hidden; background: var(--zt-chart-bg, #080b10); }
 .zt-dock-panel :is(.zt-research-workbench, .zt-research-report, .zt-study-browser, .zt-terminal-preferences, table, .monaco-editor) { background: var(--zt-panel-bg, #10141b); backdrop-filter: none; }
@@ -57,14 +58,15 @@ body[data-terminal="true"] :is(button, input, select, textarea, [tabindex]):focu
 .zt-research-account > img { width: 27px; height: 27px; border-radius: 50%; object-fit: cover; border: 1px solid var(--zt-glass-border); }
 .zt-research-account b { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zt-orderbook { height: 100%; display: flex; flex-direction: column; font-size: 11px; color: #bdcad7; background: var(--zt-panel-bg, #10141b); }
-.zt-orderbook header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 12px; border-bottom: 1px solid #26303c; }
+.zt-orderbook header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
 .zt-orderbook header span, .zt-orderbook footer { color: #98a8b9; font-size: 10px; }
 .zt-orderbook table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .zt-orderbook :is(td, th) { padding: 4px 12px; text-align: right; background: var(--zt-panel-bg, #10141b); }
+.zt-orderbook tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
 .zt-orderbook :is(td, th):first-child { text-align: left; }
-.zt-orderbook .is-bid { color: #78d3b4; }
-.zt-orderbook .is-ask { color: #f2a4ae; }
-.zt-orderbook footer { padding: 12px; margin-top: auto; border-top: 1px solid #26303c; }
+.zt-orderbook .is-bid { color: #34d399; }
+.zt-orderbook .is-ask { color: #f87171; }
+.zt-orderbook footer { padding: 12px; margin-top: auto; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .zt-dock-empty { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 24px; gap: 8px; text-align: center; }
 .zt-dock-empty p { color: #98a8b9; line-height: 1.6; }
 .zt-workspace-error { min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px; background: #10141b; color: #d5e7f0; }
@@ -103,18 +105,19 @@ body[data-terminal-material="violet"], .zt-reference-terminal[data-terminal-mate
   --secondary: #231c30; --secondary-foreground: #f0eff5; --muted: #231c30;
   --accent: #30263e; --accent-foreground: #f0eff5; --border: #b5a2e82e; --input: #30263e;
   --ring: var(--zt-accent, #b5a2e8); --research: var(--zt-accent, #b5a2e8);
-  --zt-line: #b5a2e82e; --zt-glass-fill: #211a2dd9; --zt-glass-opaque: #211a2d;
-  --zt-glass-gradient: linear-gradient(110deg, color-mix(in srgb, var(--zt-accent, #b5a2e8) 14%, transparent), transparent 55%, color-mix(in srgb, var(--zt-accent, #b5a2e8) 7%, transparent)), var(--zt-glass-fill);
-  --zt-glass-border: color-mix(in srgb, var(--zt-accent, #b5a2e8) 28%, transparent);
-  --zt-glass-highlight: inset 0 1px 0 #ead9ff14, inset 0 -1px 0 #a886cb08;
+  --zt-line: rgba(255, 255, 255, 0.08); --zt-glass-fill: rgba(14, 14, 22, 0.90); --zt-glass-opaque: #0e0e16;
+  --zt-glass-gradient: linear-gradient(180deg, color-mix(in srgb, var(--zt-accent, #b5a2e8) 7%, rgba(18, 17, 28, 0.94)), rgba(11, 11, 18, 0.96));
+  --zt-glass-border: rgba(255, 255, 255, 0.085);
+  --zt-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.045);
   --zt-glass-focus: var(--zt-accent, #b5a2e8);
 }
 .zt-reference-terminal[data-terminal-material="violet"] { background: radial-gradient(ellipse at 85% 0, #7851c026, transparent 55%), var(--zt-app-bg, #090a10); }
 body[data-terminal-material="violet"] :is(.zt-reference-header, .zt-research-sidebar, .dv-tabs-and-actions-container, .dv-active-tab) { border-color: var(--zt-glass-border); }
 body[data-terminal-material="violet"] .zt-sidebar-tool.is-active { background: var(--zt-glass-gradient); border-color: var(--zt-glass-border); box-shadow: var(--zt-glass-highlight), 0 5px 16px #0004; }
-body[data-terminal-material="violet"] :is(.zt-instrument-picker-trigger, .zt-research-account, .zt-chart-timeframes) { background: color-mix(in srgb, var(--zt-accent) 8%, var(--zt-panel-bg)); border-color: var(--zt-glass-border); }
-body[data-terminal-material="violet"] :is(.zt-instrument-picker-trigger, .zt-research-account):hover { border-color: var(--zt-accent); background-color: color-mix(in srgb, var(--zt-accent) 13%, var(--zt-panel-bg)); }
-body[data-terminal-material="violet"] .zt-workspace-dock .dockview-theme-dark { --dv-activegroup-visiblepanel-tab-background-color: color-mix(in srgb, var(--zt-accent) 12%, transparent); --dv-activegroup-visiblepanel-tab-color: #eee7f6; --dv-tab-divider-color: #b5a2e81f; --dv-separator-border: #b5a2e82e; }
+body[data-terminal-material="violet"] :is(.zt-instrument-picker-trigger, .zt-research-account) { background: rgba(255, 255, 255, 0.035); border-color: rgba(255, 255, 255, 0.09); }
+body[data-terminal-material="violet"] .zt-chart-timeframes { background: rgba(255, 255, 255, 0.025); border-color: rgba(255, 255, 255, 0.08); }
+body[data-terminal-material="violet"] :is(.zt-instrument-picker-trigger, .zt-research-account):hover { border-color: color-mix(in srgb, var(--zt-accent, #b5a2e8) 45%, transparent); background-color: rgba(255, 255, 255, 0.06); }
+body[data-terminal-material="violet"] .zt-workspace-dock .dockview-theme-dark { --dv-activegroup-visiblepanel-tab-background-color: rgba(181, 162, 232, 0.11); --dv-activegroup-visiblepanel-tab-color: #f2eefb; --dv-tab-divider-color: rgba(255, 255, 255, 0.06); --dv-separator-border: rgba(255, 255, 255, 0.08); }
 body[data-terminal-material="violet"] .zt-workspace-dock .dv-active-group > .dv-tabs-and-actions-container { border-top-color: var(--zt-glass-border); }
 body[data-terminal-material="violet"] :is(.zt-chart-settings-panel, .zt-study-settings, .zt-terminal-preferences-custom) { background: var(--zt-panel-bg); color: var(--muted-foreground); }
 body[data-terminal-material="violet"] :is(.zt-settings-select select, .zt-study-settings input:not([type=checkbox])) { background: var(--zt-panel-bg); border-color: var(--zt-glass-border); color: var(--foreground); }

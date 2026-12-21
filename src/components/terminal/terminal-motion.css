@@ -1,15 +1,19 @@
 /* Body scope includes Radix portals. Animate surfaces, never chart geometry. */
 body[data-terminal="true"] {
-  --zt-motion-feedback: 120ms;
+  --zt-motion-feedback: 140ms;
   --zt-motion-menu: 160ms;
   --zt-motion-dialog: 180ms;
-  --zt-motion-ease: cubic-bezier(.2, 0, .2, 1);
+  --zt-motion-ease: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 body[data-terminal="true"] :is(button, [role="menuitem"], [role="option"], input, select, textarea) {
-  transition-property: background-color, border-color, color, opacity;
+  transition-property: background-color, border-color, color, opacity, transform;
   transition-duration: var(--zt-motion-feedback);
   transition-timing-function: var(--zt-motion-ease);
+}
+
+body[data-terminal="true"] :is(.zt-chart-toolbar button, .zt-reference-header .zt-header-icon, .zt-reference-header .zt-reference-mark, .zt-research-runbar button, .zt-drawing-toolbar button):not(:disabled):active {
+  transform: scale(0.98);
 }
 
 body[data-terminal="true"] :is(
@@ -60,12 +64,12 @@ body[data-terminal="true"] :is(
 /* Individual translate preserves existing centering/positioning transforms.
    No forward fill: settled surfaces retain no extra containing block. */
 @keyframes zt-terminal-surface-in {
-  from { opacity: 0; translate: 0 4px; }
-  to { opacity: 1; translate: 0 0; }
+  from { opacity: 0; translate: 0 3px; scale: 0.98; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
 }
 @keyframes zt-terminal-surface-out {
-  from { opacity: 1; translate: 0 0; }
-  to { opacity: 0; translate: 0 4px; }
+  from { opacity: 1; translate: 0 0; scale: 1; }
+  to { opacity: 0; translate: 0 3px; scale: 0.98; }
 }
 @keyframes zt-terminal-fade-in {
   from { opacity: 0; }

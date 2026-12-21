@@ -166,7 +166,6 @@ export function ReferenceChartWorkspace() {
   }, []);
   return (
         <div className="zt-chart-content" data-testid="primary-chart">
-          <div className="zt-chart-actions"><button type="button" onClick={() => setReplay(value => !value)}>{replay ? "Exit replay" : "Bar replay"}</button><button type="button" onClick={() => window.dispatchEvent(new Event("zterminal:refresh-chart"))}>Refresh chart</button></div>
           <ChartToolbar
             symbol={formatSymbol(chartSymbol)}
             productLabel={archivedChart ? "ARCHIVED" : chartContract.product.toUpperCase()}
@@ -179,6 +178,9 @@ export function ReferenceChartWorkspace() {
             chartType={chartType}
             indicatorsOpen={indicatorsOpen}
             layout={multiChartLayout}
+            replay={replay}
+            onReplay={() => setReplay(value => !value)}
+            onRefresh={() => window.dispatchEvent(new Event("zterminal:refresh-chart"))}
             onTimeframe={next => { setTimeframe(next); useChartDocuments.getState().setTimeframe(chartDocumentId, next); }}
             onChartType={next => useChartDocuments.getState().setChartType(chartDocumentId, next)}
             onIndicators={() => setIndicatorsOpen(true)}

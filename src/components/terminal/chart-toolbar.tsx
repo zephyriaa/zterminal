@@ -10,6 +10,8 @@ import {
   Layers3,
   LineChart,
   Maximize2,
+  RefreshCw,
+  Rewind,
   Rows2,
   SlidersHorizontal,
 } from "lucide-react";
@@ -58,6 +60,9 @@ type Props = {
   onReturnLive: () => void;
   onLayoutChange?: (layout: MultiChartLayout) => void;
   onProviderChange?: (provider: string) => void;
+  replay?: boolean;
+  onReplay?: () => void;
+  onRefresh?: () => void;
 };
 
 export function ChartToolbar(props: Props) {
@@ -121,6 +126,19 @@ export function ChartToolbar(props: Props) {
         Indicators
       </button>
 
+      {!props.archived && props.onReplay && (
+        <button
+          type="button"
+          className={cn("zt-chart-toolbar-button", props.replay && "is-active")}
+          onClick={props.onReplay}
+          aria-pressed={Boolean(props.replay)}
+          title={props.replay ? "Exit bar replay" : "Bar replay"}
+        >
+          <Rewind className="h-3 w-3" />
+          {props.replay ? "Exit replay" : "Replay"}
+        </button>
+      )}
+
       <span className="zt-toolbar-divider hidden md:block" aria-hidden="true" />
 
       {/* Price & Provider Feed */}
@@ -142,8 +160,8 @@ export function ChartToolbar(props: Props) {
               <span>{props.providerLabel}</span>
               <span className="text-[8px] opacity-70">▼</span>
             </button></PopoverTrigger>
-            <PopoverContent align="start" className="zt-chart-toolbar-menu w-auto min-w-[130px] p-1">
-                <div className="px-2 py-0.5 text-[9px] text-[#8b949e] border-b border-[#21262d] uppercase tracking-wider font-semibold">
+            <PopoverContent align="start" className="zt-chart-toolbar-menu w-auto min-w-[156px] p-1">
+                <div className="px-2 py-1 text-[9px] text-[#8d88a0] border-b border-white/[0.08] uppercase tracking-[0.12em] font-semibold">
                   Providers
                 </div>
                 {visibleProviders.map((prov) => {
@@ -159,10 +177,10 @@ export function ChartToolbar(props: Props) {
                         setShowProviderMenu(false);
                       }}
                       className={cn(
-                        "w-full text-left px-2 py-1 text-xs hover:bg-[#161b22] flex items-center justify-between",
+                        "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center justify-between gap-2",
                         isSelected
-                          ? "text-[#38bdf8] font-bold"
-                          : "text-[#c9d1d9]"
+                          ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold"
+                          : "text-[#cfcadc]"
                       )}
                     >
                       <span>{prov.label}</span>
@@ -197,7 +215,7 @@ export function ChartToolbar(props: Props) {
               aria-expanded={showLayoutMenu}
               className={cn(
                 "zt-chart-toolbar-button flex items-center gap-1 px-1.5",
-                currentLayout !== "1" && "is-active font-bold text-[#38bdf8]"
+                currentLayout !== "1" && "is-active font-semibold text-[#c8b6f6]"
               )}
               title="Multi-Chart Layout Grid"
             >
@@ -208,8 +226,8 @@ export function ChartToolbar(props: Props) {
               {currentLayout === "4" && <Grid2X2 className="h-3 w-3" />}
               <span className="text-[9px] uppercase font-mono">{currentLayout}</span>
             </button></PopoverTrigger>
-            <PopoverContent align="end" className="zt-chart-toolbar-menu w-auto min-w-[140px] p-1">
-                <div className="px-2 py-0.5 text-[9px] text-[#8b949e] border-b border-[#21262d] uppercase tracking-wider font-semibold">
+            <PopoverContent align="end" className="zt-chart-toolbar-menu w-auto min-w-[172px] p-1">
+                <div className="px-2 py-1 text-[9px] text-[#8d88a0] border-b border-white/[0.08] uppercase tracking-[0.12em] font-semibold">
                   Multi-Chart Grid
                 </div>
                 <button
@@ -219,8 +237,8 @@ export function ChartToolbar(props: Props) {
                     setShowLayoutMenu(false);
                   }}
                   className={cn(
-                    "w-full text-left px-2 py-1 text-xs hover:bg-[#161b22] flex items-center gap-2",
-                    currentLayout === "1" ? "text-[#38bdf8] font-bold" : "text-[#c9d1d9]"
+                    "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
+                    currentLayout === "1" ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold" : "text-[#cfcadc]"
                   )}
                 >
                   <Maximize2 className="h-3 w-3" />
@@ -233,8 +251,8 @@ export function ChartToolbar(props: Props) {
                     setShowLayoutMenu(false);
                   }}
                   className={cn(
-                    "w-full text-left px-2 py-1 text-xs hover:bg-[#161b22] flex items-center gap-2",
-                    currentLayout === "2h" ? "text-[#38bdf8] font-bold" : "text-[#c9d1d9]"
+                    "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
+                    currentLayout === "2h" ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold" : "text-[#cfcadc]"
                   )}
                 >
                   <Columns2 className="h-3 w-3" />
@@ -247,8 +265,8 @@ export function ChartToolbar(props: Props) {
                     setShowLayoutMenu(false);
                   }}
                   className={cn(
-                    "w-full text-left px-2 py-1 text-xs hover:bg-[#161b22] flex items-center gap-2",
-                    currentLayout === "2v" ? "text-[#38bdf8] font-bold" : "text-[#c9d1d9]"
+                    "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
+                    currentLayout === "2v" ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold" : "text-[#cfcadc]"
                   )}
                 >
                   <Rows2 className="h-3 w-3" />
@@ -261,8 +279,8 @@ export function ChartToolbar(props: Props) {
                     setShowLayoutMenu(false);
                   }}
                   className={cn(
-                    "w-full text-left px-2 py-1 text-xs hover:bg-[#161b22] flex items-center gap-2",
-                    currentLayout === "3" ? "text-[#38bdf8] font-bold" : "text-[#c9d1d9]"
+                    "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
+                    currentLayout === "3" ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold" : "text-[#cfcadc]"
                   )}
                 >
                   <Grid2X2 className="h-3 w-3" />
@@ -275,8 +293,8 @@ export function ChartToolbar(props: Props) {
                     setShowLayoutMenu(false);
                   }}
                   className={cn(
-                    "w-full text-left px-2 py-1 text-xs hover:bg-[#161b22] flex items-center gap-2",
-                    currentLayout === "4" ? "text-[#38bdf8] font-bold" : "text-[#c9d1d9]"
+                    "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
+                    currentLayout === "4" ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold" : "text-[#cfcadc]"
                   )}
                 >
                   <Grid2X2 className="h-3 w-3" />
@@ -314,6 +332,18 @@ export function ChartToolbar(props: Props) {
         >
           <AreaChart className="h-3.5 w-3.5" />
         </ChartTypeButton>
+
+        {props.onRefresh && (
+          <button
+            type="button"
+            className="zt-chart-toolbar-button is-icon"
+            onClick={props.onRefresh}
+            aria-label="Refresh chart"
+            title="Refresh chart"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+        )}
 
         <button
           type="button"

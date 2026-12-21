@@ -938,7 +938,7 @@ function applyZTerminalWatermark(
         </div>
       )}
       
-      {activeHistory && <div className="absolute right-2 top-2 z-20 bg-panel px-2 py-1 text-[9px]" aria-label="History provenance">{activeHistory.selectedProvider === "aggregated" ? `AGGREGATED (${activeHistory.effectiveProvider.replace(/^aggregated\((.*)\)$/, "$1")})` : `${activeHistory.selectedProvider} / ${activeHistory.effectiveProvider}`} · {activeHistory.nativeSymbol} · {activeHistory.contract.product} · {activeHistory.environment} · {activeHistory.dataStatus} · {activeHistory.cache} · retrieved {new Date(activeHistory.retrievedAt).toLocaleString()} · source {activeHistory.sourceTimestamp == null ? "unknown" : new Date(activeHistory.sourceTimestamp).toLocaleString()} · {activeHistory.integrity} · volume {activeHistory.volumeUnit} · missing {activeHistory.gapCount} · {activeHistory.hasOpenCandle ? "includes unfinished candle" : "closed candles"}</div>}
+      {activeHistory && <div className="absolute right-2 top-2 z-20 max-w-[52%] truncate rounded-[5px] border border-white/[0.07] bg-[#0a0c14]/72 px-2 py-0.5 font-mono-num text-[9px] text-[#81879d] backdrop-blur-sm transition-colors hover:max-w-[calc(100%-16px)] hover:whitespace-normal hover:border-[#b5a2e8]/30 hover:bg-[#0e101b]/95 hover:text-[#dbd6ea]" aria-label="History provenance">{activeHistory.selectedProvider === "aggregated" ? `AGGREGATED (${activeHistory.effectiveProvider.replace(/^aggregated\((.*)\)$/, "$1")})` : `${activeHistory.selectedProvider} / ${activeHistory.effectiveProvider}`} · {activeHistory.nativeSymbol} · {activeHistory.contract.product} · {activeHistory.environment} · {activeHistory.dataStatus} · {activeHistory.cache} · retrieved {new Date(activeHistory.retrievedAt).toLocaleString()} · source {activeHistory.sourceTimestamp == null ? "unknown" : new Date(activeHistory.sourceTimestamp).toLocaleString()} · {activeHistory.integrity} · volume {activeHistory.volumeUnit} · missing {activeHistory.gapCount} · {activeHistory.hasOpenCandle ? "includes unfinished candle" : "closed candles"}</div>}
       {loading && (
         <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-background/50 text-[11px] text-muted-foreground uppercase tracking-wider backdrop-blur-sm">
           loading…
@@ -949,7 +949,7 @@ function applyZTerminalWatermark(
           {err}
         </div>
       )}
-      {!snapshot && !loading && bars.length > 0 && <div className="absolute bottom-2 left-2 z-20 flex items-center gap-2 bg-panel px-2 py-1 text-[10px]">
+      {!snapshot && !loading && bars.length > 0 && <div className="absolute bottom-2 left-2 z-20 flex items-center gap-2 rounded-[5px] border border-white/[0.08] bg-[#0a0c14]/78 px-2.5 py-1 text-[10px] text-[#aca6be] backdrop-blur-sm transition-colors hover:border-[#b5a2e8]/32 hover:text-[#f0ecf9]">
         <button type="button" disabled={paging || historyEnd} onClick={() => loadOlderRef.current?.()}>{paging ? "Loading earlier history…" : "Load earlier history"}</button>
         {pageMessage && <span role="status">{pageMessage}</span>}
       </div>}

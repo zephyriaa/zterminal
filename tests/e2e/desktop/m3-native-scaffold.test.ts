@@ -259,3 +259,63 @@ test("M3 - unified TradingView-style integrated desktop header", () => {
     "globals.css must size integrated .zt-reference-header to 38px",
   );
 });
+
+test("M3 - cohesive obsidian-violet visual polish across chart toolbar, chrome, motion, and dashboard", () => {
+  const toolbar = fs.readFileSync(
+    path.join(PATHS.projectRoot, "src/components/terminal/chart-toolbar.tsx"),
+    "utf-8",
+  );
+  for (const snippet of ["replay?: boolean", "onReplay?: () => void", "onRefresh?: () => void", "Rewind", "RefreshCw"]) {
+    assert.ok(toolbar.includes(snippet), `chart-toolbar.tsx must include ${snippet}`);
+  }
+  assert.ok(!toolbar.includes("#161b22"), "chart-toolbar.tsx must not contain legacy #161b22 hover color");
+
+  const chartWorkspace = fs.readFileSync(
+    path.join(PATHS.projectRoot, "src/components/terminal/reference-chart-workspace.tsx"),
+    "utf-8",
+  );
+  assert.ok(chartWorkspace.includes("replay={replay}"), "reference-chart-workspace.tsx must wire replay={replay}");
+  assert.ok(chartWorkspace.includes("onReplay="), "reference-chart-workspace.tsx must wire onReplay=");
+  assert.ok(chartWorkspace.includes("onRefresh="), "reference-chart-workspace.tsx must wire onRefresh=");
+  assert.ok(
+    !chartWorkspace.includes('className="zt-chart-actions"'),
+    "reference-chart-workspace.tsx must not render standalone zt-chart-actions row",
+  );
+
+  const terminalChart = fs.readFileSync(
+    path.join(PATHS.projectRoot, "src/components/terminal/terminal-chart.tsx"),
+    "utf-8",
+  );
+  const provIdx = terminalChart.indexOf('aria-label="History provenance"');
+  assert.ok(provIdx >= 0, "terminal-chart.tsx must keep aria-label=\"History provenance\"");
+  const provSnippet = terminalChart.slice(Math.max(0, provIdx - 400), provIdx + 40);
+  assert.ok(provSnippet.includes("truncate"), "history provenance badge must truncate by default");
+
+  const motion = fs.readFileSync(
+    path.join(PATHS.projectRoot, "src/components/terminal/terminal-motion.css"),
+    "utf-8",
+  );
+  assert.ok(
+    motion.includes("cubic-bezier(0.23, 1, 0.32, 1)"),
+    "terminal-motion.css must use strong ease-out curve",
+  );
+  assert.ok(motion.includes("scale(0.98)"), "terminal-motion.css must use scale(0.98) press/surface polish");
+
+  const globals = fs.readFileSync(path.join(PATHS.projectRoot, "src/app/globals.css"), "utf-8");
+  assert.ok(globals.includes("::-webkit-scrollbar"), "globals.css must define custom dark slim scrollbars");
+  assert.ok(
+    !globals.includes("body[data-terminal=\"true\"] :is(.zt-reference-terminal button,"),
+    "globals.css must scope font-size override away from compact toolbar/header/drawing buttons",
+  );
+  const reportMetricMatches = globals.match(/\.zt-report-metrics\s*\{/g) ?? [];
+  assert.equal(reportMetricMatches.length, 1, "globals.css must contain exactly one .zt-report-metrics block");
+
+  const dashboardCss = fs.readFileSync(
+    path.join(PATHS.projectRoot, "src/components/workspaces/dashboard.module.css"),
+    "utf-8",
+  );
+  assert.ok(
+    dashboardCss.includes("radial-gradient") && dashboardCss.includes("rgba(181, 162, 232"),
+    "dashboard.module.css must use obsidian radial ambient glow and violet card hover elevation",
+  );
+});

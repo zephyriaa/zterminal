@@ -1,31 +1,33 @@
 .ws-account,.ws-workspace-trigger,.ws-workspace-menu,.ws-banner,.ws-recovery { font-family:var(--font-geist-sans),sans-serif; }
 .ws-account { position:relative; font-size:13px; }
-.ws-account button,.ws-account summary { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; min-height:36px; border:1px solid #35313f; border-radius:6px; background:#1b1923; color:#ddd7e6; cursor:pointer; }
+.ws-account button,.ws-account summary { display:inline-flex; align-items:center; gap:8px; padding:7px 12px; min-height:34px; border:1px solid rgba(255,255,255,0.09); border-radius:6px; background:rgba(255,255,255,0.035); color:#e4e0ef; cursor:pointer; transition:border-color 140ms cubic-bezier(0.23,1,0.32,1), background-color 140ms ease; }
+.ws-account button:hover,.ws-account summary:hover { background:rgba(255,255,255,0.065); border-color:rgba(181,162,232,0.36); }
 .ws-account summary { list-style:none; }
 .ws-account summary::-webkit-details-marker { display:none; }
-.ws-account-menu { position:absolute; right:0; top:44px; z-index:40; display:grid; gap:12px; padding:16px; min-width:220px; background:#211b2a; border:1px solid #55445f; border-radius:6px; box-shadow:0 8px 24px #0006; }
+.ws-account-menu { position:absolute; right:0; top:44px; z-index:40; display:grid; gap:12px; padding:16px; min-width:220px; background:#121420; border:1px solid rgba(255,255,255,0.09); border-radius:8px; box-shadow:0 18px 44px rgba(0,0,0,0.58); }
 .ws-account-menu span { color:#c6bcd3; overflow-wrap:anywhere; }
-.ws-account p[role=alert] { position:absolute; right:0; z-index:45; width:260px; padding:12px; background:#211b2a; border:1px solid #73505a; color:#ffbdc9; }
+.ws-account p[role=alert] { position:absolute; right:0; z-index:45; width:260px; padding:12px; background:#18121c; border:1px solid #73505a; border-radius:8px; color:#ffbdc9; }
 .ws-account :focus-visible { outline:2px solid #b79be8; outline-offset:3px; }
-.ws-runtime { height:100dvh; display:flex; flex-direction:column; min-width:0; background:#111017; color:#ddd7e6; }
-.ws-workspace-trigger { display:flex; align-items:center; gap:6px; min-width:0; max-width:24ch; flex-shrink:0; min-height:30px; padding:5px 8px; border:1px solid #35313f; border-radius:4px; background:transparent; color:#ddd7e6; font-size:12px; cursor:pointer; }
+.ws-runtime { height:100dvh; display:flex; flex-direction:column; min-width:0; background:#090a10; color:#e4e0ef; }
+.ws-workspace-trigger { display:flex; align-items:center; gap:6px; min-width:0; max-width:24ch; flex-shrink:0; min-height:28px; padding:4px 8px; border:1px solid rgba(255,255,255,0.09); border-radius:6px; background:rgba(255,255,255,0.035); color:#e4e0ef; font-size:12px; cursor:pointer; transition:border-color 140ms cubic-bezier(0.23,1,0.32,1), background-color 140ms ease; }
 .ws-workspace-trigger span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ws-workspace-trigger svg { flex-shrink:0; }
-.ws-workspace-trigger:hover,.ws-workspace-trigger[data-state=open] { background:#2a2435; }
+.ws-workspace-trigger:hover,.ws-workspace-trigger[data-state=open] { background:rgba(255,255,255,0.065); border-color:rgba(181,162,232,0.36); }
 .ws-workspace-trigger:focus-visible,.ws-recovery :focus-visible { outline:2px solid #b79be8; outline-offset:3px; }
-.ws-workspace-menu { z-index:200; width:280px; max-width:calc(100vw - 16px); background:#211b2a; border-color:#55445f; color:#ddd7e6; box-shadow:0 8px 24px #0006; }
+.ws-workspace-menu { z-index:200; width:280px; max-width:calc(100vw - 16px); background:#121420; border-color:rgba(255,255,255,0.09); color:#e4e0ef; box-shadow:0 18px 44px rgba(0,0,0,0.58); }
 .ws-workspace-menu strong,.ws-workspace-menu .ws-save-status { display:block; white-space:normal; overflow-wrap:anywhere; }
-.ws-workspace-menu [role=menuitem] { min-height:36px; font-size:12px; cursor:pointer; }
-.ws-workspace-menu [role=menuitem]:focus { background:#2b2435; color:#ddd7e6; }
+.ws-workspace-menu [role=menuitem] { min-height:34px; font-size:12px; cursor:pointer; border-radius:4px; }
+.ws-workspace-menu [role=menuitem]:focus { background:rgba(181,162,232,0.14); color:#f2eefb; }
 .ws-save-status { color:#bdb3cc; font-size:11px; }
 .ws-canvas { flex:1; min-height:0; min-width:0; overflow:hidden; }
 .ws-canvas .zt-reference-terminal { height:100%; }
-.ws-add-panel { position:relative; font-size:12px; }
-.ws-add-panel summary { display:flex; align-items:center; gap:6px; cursor:pointer; padding:7px 10px; border:1px solid #55445f; border-radius:4px; list-style:none; white-space:nowrap; }
+.ws-add-panel { position:relative; font-size:11px; }
+.ws-add-panel summary { display:flex; align-items:center; gap:5px; cursor:pointer; padding:5px 10px; border:1px solid rgba(255,255,255,0.09); border-radius:6px; background:rgba(255,255,255,0.035); color:#e4e0ef; list-style:none; white-space:nowrap; transition:border-color 140ms cubic-bezier(0.23,1,0.32,1), background-color 140ms ease; }
+.ws-add-panel summary:hover,.ws-add-panel[open] summary { background:rgba(255,255,255,0.065); border-color:rgba(181,162,232,0.36); }
 .ws-add-panel summary::-webkit-details-marker { display:none; }
-.ws-add-panel > div { position:absolute; top:calc(100% + 6px); right:0; width:220px; padding:5px; border:1px solid #55445f; border-radius:6px; background:#211b2a; box-shadow:0 8px 24px #0006; z-index:100; }
-.ws-add-panel button { display:block; width:100%; padding:9px 10px; text-align:left; border:0; border-radius:3px; cursor:pointer; }
-.ws-add-panel button:hover { background:#3b2b4e; }
+.ws-add-panel > div { position:absolute; top:calc(100% + 6px); right:0; width:220px; padding:5px; border:1px solid rgba(255,255,255,0.09); border-radius:8px; background:#121420; box-shadow:0 18px 44px rgba(0,0,0,0.58); z-index:100; }
+.ws-add-panel button { display:block; width:100%; padding:8px 10px; text-align:left; border:0; border-radius:4px; cursor:pointer; font-size:12px; color:#e4e0ef; }
+.ws-add-panel button:hover { background:rgba(181,162,232,0.14); color:#f2eefb; }
 .ws-canvas[aria-readonly=true] { opacity:.72; }
 .ws-banner { padding:9px 16px; font-size:12px; line-height:1.6; background:#251d32; border-bottom:1px solid #574265; color:#e7d2ff; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 .ws-banner button { border:1px solid #735984; color:#eee0ff; padding:4px 9px; background:#30223e; border-radius:4px; cursor:pointer; }
