@@ -14,6 +14,10 @@ pub enum Provider {
     Binance,
     /// Gate.io public market data.
     GateIo,
+    /// Bybit linear perpetual public market data.
+    Bybit,
+    /// OKX linear swap public market data.
+    Okx,
     /// A provider used only for deterministic development fixtures.
     Fixture,
 }

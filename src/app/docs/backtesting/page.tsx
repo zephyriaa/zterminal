@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 import styles from "../docs.module.css";
 
 export const metadata: Metadata = {
@@ -688,7 +689,7 @@ Please audit the strategy for:
         </ol>
 
         <div className={styles.linkRow}>
-          <Link href="/terminal" className={styles.primaryButtonSmall}>
+          <Link href={IS_DESKTOP_EXPORT ? "/workspaces" : "/terminal"} className={styles.primaryButtonSmall}>
             Open Terminal Workbench <Arrow />
           </Link>
           <Link href="/docs/python-research" className={styles.textLink}>

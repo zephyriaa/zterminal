@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { useResearch } from "@/stores/research";
 import { useWorkspaceDock } from "./docking/workspace-dock-controller";
 import { helper } from "@/lib/local-research/client";
+import { saveExportFile } from "@/lib/desktop/runtime";
 import type { ResearchResult, ResearchTrade } from "@/lib/local-research/contracts";
 import { researchEvidence } from "@/lib/local-research/evidence";
 const number = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -18,8 +19,13 @@ export function ResearchReport() {
   const busy = Boolean(job && !["complete", "failed", "cancelled"].includes(job.stage));
   const exportResult = () => {
     if (!result) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(result)], { type: "application/json" }));
-    const link = document.createElement("a"); link.href = url; link.download = `zterminal-${result.id}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const filename = `zterminal-${result.id}.json`;
+    const serialized = JSON.stringify(result);
+    void saveExportFile(filename, serialized).then(saved => {
+      if (saved !== null) return;
+      const url = URL.createObjectURL(new Blob([serialized], { type: "application/json" }));
+      const link = document.createElement("a"); link.href = url; link.download = filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }).catch(err => useResearch.setState({ error: err instanceof Error ? err.message : String(err) }));
   };
   return <div className="zt-research-report">
     <header className="zt-report-toolbar"><select aria-label="Open archived backtest" value={result?.id ?? ""} onChange={e => { if (e.target.value) void useResearch.getState().openResult(e.target.value); }}><option value="">Local archive…</option>{archived.map(p => <option key={p.id} value={p.id}>{p.name} / {date(p.created)}</option>)}</select><button onClick={exportResult} disabled={!result}>Export JSON + data</button><label className="zt-report-import">Import<input type="file" accept=".json,application/json" onChange={async e => {
@@ -30,7 +36,7 @@ export function ResearchReport() {
     {busy && <div className="zt-report-run-status" role="status">{job!.stage.replaceAll("_", " ")} <button onClick={() => useResearch.getState().cancel()}>Cancel run</button><span>Historical-data download and first initialization are separate from cached execution. Direct vectorbt imports may compile kernels on first use.</span></div>}
     {importMessage && <p className="px-4 py-2 text-xs" role="status">{importMessage}</p>}
     <div className="zt-report-content">{error && <p role="alert" className="zt-report-error">{error}</p>}
-      {!result ? <div className="zt-report-empty"><span>WRITE → BACKTEST → INSPECT</span><h3>A report starts with a testable idea.</h3><p>Write Python in the connected editor, pair the local Windows helper, and run a test against a complete historical dataset. Successful runs retain their source, data and assumptions.</p>{error && <p role="alert">{error}</p>}<button onClick={() => dock.openPanel("strategy")}>Open strategy editor →</button></div> : <>
+      {!result ? <div className="zt-report-empty"><span>WRITE → BACKTEST → INSPECT</span><h3>A report starts with a testable idea.</h3><p>Write Python in the connected editor, pair the local Helper, and run a test against a complete historical dataset. Successful runs retain their source, data and assumptions.</p>{error && <p role="alert">{error}</p>}<button onClick={() => dock.openPanel("strategy")}>Open strategy editor →</button></div> : <>
         <div className="zt-report-identity"><strong>{result.name}</strong><span>{result.dataset.provider} / {result.dataset.symbol} / {result.dataset.timeframe}</span><span>{date(result.dataset.from)} — {date(result.dataset.to)} UTC (end exclusive)</span><span>Illustrates historical simulation / not live execution</span></div>
         <RunEvidence result={result} />
         {(result.config.autoValidation || analyses.some(a => a.kind === "health" && a.parentHash === result.resultHash)) && <StrategyHealth result={result} busy={busy} />}

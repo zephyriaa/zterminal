@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EXAMPLES } from "@/lib/local-research/examples";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 import styles from "../docs.module.css";
 
 export const metadata: Metadata = {
@@ -106,7 +107,7 @@ export default function PythonResearchDocumentationPage() {
           Open the terminal workspace to inspect existing strategy templates or review migration options.
         </p>
         <div className={styles.linkRow}>
-          <Link href="/terminal" className={styles.primaryButtonSmall}>
+          <Link href={IS_DESKTOP_EXPORT ? "/workspaces" : "/terminal"} className={styles.primaryButtonSmall}>
             Launch web terminal <Arrow />
           </Link>
           <Link href="/docs/backtesting" className={styles.textLink}>

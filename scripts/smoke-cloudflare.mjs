@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 
 // Exercise the deployed Worker entry point, including Next's runtime manifests.
 const port = 8788;
-const worker = spawn(process.execPath, [
-  "node_modules/wrangler/bin/wrangler.js", "dev", "--local", "--port", String(port),
-], {
+const wranglerScript = "node_modules/wrangler/bin/wrangler.js";
+const useDirectScript = existsSync(wranglerScript);
+const command = useDirectScript
+  ? process.execPath
+  : process.platform === "win32"
+    ? "node_modules/.bin/wrangler.cmd"
+    : "node_modules/.bin/wrangler";
+const args = useDirectScript
+  ? [wranglerScript, "dev", "--local", "--port", String(port)]
+  : ["dev", "--local", "--port", String(port)];
+const worker = spawn(command, args, {
   detached: process.platform !== "win32",
   env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
   stdio: ["ignore", "pipe", "pipe"],

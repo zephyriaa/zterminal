@@ -23,6 +23,7 @@ import {
   groupEventsByLocalDate,
   type DateFilterPreset,
 } from "@/lib/economic-calendar/date-utils";
+import { fetchLocalEconomicCalendar, isTauriRuntime, openExternalUrl } from "@/lib/desktop/runtime";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF"] as const;
 
@@ -55,21 +56,26 @@ export function EconomicCalendarTable() {
     async function fetchCalendar() {
       try {
         const range = getPresetDateRange(datePreset, timezone, new Date());
-        const params = new URLSearchParams({
-          from: range.from,
-          to: range.to,
-        });
+        let data: EconomicCalendarResponse;
+        if (isTauriRuntime()) {
+          data = await fetchLocalEconomicCalendar(range.from, range.to, false);
+        } else {
+          const params = new URLSearchParams({
+            from: range.from,
+            to: range.to,
+          });
 
-        const res = await fetch(`/api/economic-calendar?${params.toString()}`, {
-          cache: "no-store",
-        });
+          const res = await fetch(`/api/economic-calendar?${params.toString()}`, {
+            cache: "no-store",
+          });
 
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error ?? `Server returned status ${res.status}`);
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            throw new Error(body.error ?? `Server returned status ${res.status}`);
+          }
+
+          data = (await res.json()) as EconomicCalendarResponse;
         }
-
-        const data = (await res.json()) as EconomicCalendarResponse;
         if (active) {
           setEvents(data.events ?? []);
           setProviders(data.providers ?? []);
@@ -97,22 +103,27 @@ export function EconomicCalendarTable() {
     setRefreshing(true);
     try {
       const range = getPresetDateRange(datePreset, timezone, new Date());
-      const params = new URLSearchParams({
-        from: range.from,
-        to: range.to,
-        refresh: "true",
-      });
+      let data: EconomicCalendarResponse;
+      if (isTauriRuntime()) {
+        data = await fetchLocalEconomicCalendar(range.from, range.to, true);
+      } else {
+        const params = new URLSearchParams({
+          from: range.from,
+          to: range.to,
+          refresh: "true",
+        });
 
-      const res = await fetch(`/api/economic-calendar?${params.toString()}`, {
-        cache: "no-store",
-      });
+        const res = await fetch(`/api/economic-calendar?${params.toString()}`, {
+          cache: "no-store",
+        });
 
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ?? `Server returned status ${res.status}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error ?? `Server returned status ${res.status}`);
+        }
+
+        data = (await res.json()) as EconomicCalendarResponse;
       }
-
-      const data = (await res.json()) as EconomicCalendarResponse;
       setEvents(data.events ?? []);
       setProviders(data.providers ?? []);
       setIsStale(Boolean(data.isStale));
@@ -556,6 +567,12 @@ function EventRow({
                     href={event.sourceUrl}
                     target="_blank"
                     rel="noreferrer"
+                    onClick={(e) => {
+                      if (isTauriRuntime() && event.sourceUrl) {
+                        e.preventDefault();
+                        void openExternalUrl(event.sourceUrl);
+                      }
+                    }}
                     className="mt-1.5 inline-flex items-center gap-1 text-[10px] text-mdata hover:underline"
                   >
                     View official publication <ExternalLink className="h-2.5 w-2.5" />

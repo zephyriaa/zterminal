@@ -6,12 +6,13 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import styles from "./public-shared.module.css";
 import { PublicMotion } from "./public-motion";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 
 const NAV_LINKS = [
   { href: "/", label: "Product" },
   { href: "/research", label: "Research" },
   { href: "/docs", label: "Docs" },
-  { href: "/download", label: "Download" },
+  ...(IS_DESKTOP_EXPORT ? [] : [{ href: "/download", label: "Download" }]),
 ];
 
 export function PublicHeader({ overlay = false, hero = false }: { overlay?: boolean; hero?: boolean }) {
@@ -110,11 +111,12 @@ export function PublicHeader({ overlay = false, hero = false }: { overlay?: bool
         <Link href="/" className={styles.brand} aria-label="ZTerminal home">
           <span className={styles.brandMarkFrame}>
             <Image
-              src="/brand/zterminal-mark-kit-v1.png"
+              src="/brand/app-icon.svg"
               alt="ZTerminal"
               width={80}
               height={80}
               preload
+              unoptimized
               className={styles.brandMarkImage}
             />
           </span>

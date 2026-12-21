@@ -1,3 +1,4 @@
+import { fetchDeribitGexNative, isTauriRuntime } from "@/lib/desktop/runtime";
 import type {
   ParsedOptionContract,
   RawDeribitOptionSummary,
@@ -98,31 +99,19 @@ export function normalizeDeribitOption(
 /**
  * Fetches the active options chain book summary from Deribit public REST API.
  */
-export async function fetchDeribitOptionsChain(
-  currency: 'BTC' | 'ETH',
-  fetcher: typeof fetch = fetch
-): Promise<{ contracts: ParsedOptionContract[]; indexPrice: number }> {
-  const url = `https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=${currency}&kind=option`;
-
-  const response = await fetcher(url, {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    throw new Error(`Deribit API error: HTTP ${response.status}`);
-  }
-
-  const json = await response.json();
-  if (!json || !Array.isArray(json.result)) {
-    throw new Error(`Invalid response format from Deribit API`);
+function parseDeribitBookSummary(
+  json: unknown,
+): { contracts: ParsedOptionContract[]; indexPrice: number } {
+  const result = (json as { result?: unknown } | null)?.result;
+  if (!Array.isArray(result)) {
+    throw new Error("Invalid response format from Deribit API");
   }
 
   const now = Date.now();
   const contracts: ParsedOptionContract[] = [];
   let indexPrice = 0;
 
-  for (const item of json.result as RawDeribitOptionSummary[]) {
+  for (const item of result as RawDeribitOptionSummary[]) {
     const contract = normalizeDeribitOption(item, now);
     if (contract) {
       contracts.push(contract);
@@ -133,4 +122,38 @@ export async function fetchDeribitOptionsChain(
   }
 
   return { contracts, indexPrice };
+}
+
+export async function fetchDeribitOptionsChain(
+  currency: 'BTC' | 'ETH',
+  fetcher: typeof fetch = fetch
+): Promise<{ contracts: ParsedOptionContract[]; indexPrice: number }> {
+  const url = `https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=${currency}&kind=option`;
+
+  let directFailure: unknown = null;
+  try {
+    const response = await fetcher(url, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+
+    if (!response.ok) {
+      throw new Error(`Deribit API error: HTTP ${response.status}`);
+    }
+
+    return parseDeribitBookSummary(await response.json());
+  } catch (error) {
+    directFailure = error;
+  }
+
+  if (fetcher === fetch && isTauriRuntime()) {
+    const nativeJson = await fetchDeribitGexNative(currency);
+    if (nativeJson) {
+      return parseDeribitBookSummary(nativeJson);
+    }
+  }
+
+  throw directFailure instanceof Error
+    ? directFailure
+    : new Error(String(directFailure ?? "Failed to fetch Deribit options chain"));
 }

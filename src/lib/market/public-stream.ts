@@ -7,7 +7,7 @@ import { normalizeOkxInstrument } from "./okx";
 import { GateOrderBook, type GateBookDelta, type GateBookSnapshot } from "./gate-order-book";
 import { GATEIO_REST_URL } from "./gateio";
 import { getContract } from "./contracts";
-import { publicFetch } from "./public-data";
+import { fetchPublicInstrument, publicFetch } from "./public-data";
 import type { DataStatus, DepthEvent, DepthLevel, DerivativesEvent, FeedHealth, LiquidationEvent, QuoteEvent, TradeEvent } from "./types";
 
 export type StreamEvent = TradeEvent | QuoteEvent | DepthEvent | DerivativesEvent | LiquidationEvent;
@@ -45,19 +45,24 @@ function safeNumber(value: unknown): number {
 }
 
 export function normalizeSymbolForProvider(symbol: string, provider: StreamProvider): string {
-  const clean = symbol.replace(/[^a-zA-Z0-9_]/g, "").toUpperCase();
+  const trimmed = symbol.trim().toUpperCase();
+  if (provider === "okx") {
+    const base = normalizeOkxInstrument(trimmed.replace(/-SWAP$/, ""));
+    return base.endsWith("-SWAP") ? base : `${base}-SWAP`;
+  }
+  if (provider === "coinbase") {
+    const clean = trimmed.replace(/[^A-Z0-9_-]/g, "");
+    return clean.includes("-") ? clean : `${clean.replace(/USD[T]?$/, "")}-USD`;
+  }
+  const clean = trimmed.replace(/[^A-Z0-9_]/g, "");
   switch (provider) {
-    case "okx":
-      return normalizeOkxInstrument(clean);
     case "gateio":
       return clean.includes("_") ? clean : `${clean.replace(/USDT$/, "")}_USDT`;
     case "bybit":
-      return clean.replace("_", "");
-    case "coinbase":
-      return clean.includes("-") ? clean : `${clean.replace(/USD[T]?$/, "")}-USD`;
+      return clean.replace(/_/g, "");
     case "binance":
     default:
-      return clean.replace("_", "");
+      return clean.replace(/_/g, "");
   }
 }
 
@@ -81,12 +86,18 @@ export class PublicMarketDataProvider {
   private snapshotFailures = new Map<string, number>();
   private snapshotCache = new Map<string, { snapshot: BinanceSnapshot; at: number }>();
 
+  private static tradeSequences = new Map<string, number>();
+
   // Gate.io local books
   private gateBooks = new Map<string, GateOrderBook>();
   private gateSnapshots = new Map<string, AbortController>();
   private feedHealth = new Map<string, FeedHealth>();
   private epoch = 0;
-  private bybitBooks = new Map<string, { book: LocalOrderBook; sequence: number; valid: boolean }>();
+  private bybitBooks = new Map<string, { book: LocalOrderBook; sequence: number; crossSequence?: number; valid: boolean }>();
+  private bybitTradeIds = new Map<string, Set<string>>();
+  private bybitQuotes = new Map<string, { bid?: number; bidSize?: number; ask?: number; askSize?: number }>();
+  private bybitResyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private okxTradeIds = new Map<string, Set<string>>();
   private coinbaseBooks = new Map<string, { book: LocalOrderBook; sequence: number; valid: boolean }>();
 
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -110,6 +121,10 @@ export class PublicMarketDataProvider {
     this.okxSyncs.clear();
     this.gateBooks.clear();
     this.bybitBooks.clear();
+    this.bybitTradeIds.clear();
+    this.bybitQuotes.clear();
+    this.clearBybitResyncTimers();
+    this.okxTradeIds.clear();
     this.coinbaseBooks.clear();
     this.fetchingSnapshots.clear();
     for (const timer of this.snapshotRetryTimers.values()) clearTimeout(timer);
@@ -143,6 +158,10 @@ export class PublicMarketDataProvider {
 
     this.connect();
 
+    if (isFirstSubscription && (this.provider === "gateio" || this.provider === "okx")) {
+      void fetchPublicInstrument(this.provider, normalized).catch(() => {});
+    }
+
     if (isFirstSubscription && this.socket?.readyState === WebSocket.OPEN) {
       this.sendSubscription(normalized, "SUBSCRIBE");
       if (this.provider === "binance") {
@@ -158,6 +177,10 @@ export class PublicMarketDataProvider {
         this.okxSyncs.delete(normalized);
         this.gateBooks.delete(normalized);
         this.bybitBooks.delete(normalized);
+        this.bybitTradeIds.delete(normalized);
+        this.bybitQuotes.delete(normalized);
+        this.clearBybitResyncTimers(normalized);
+        this.okxTradeIds.delete(normalized);
         this.coinbaseBooks.delete(normalized);
         this.symbolLastActivity.delete(normalized);
         this.feedHealth.delete(normalized);
@@ -277,6 +300,8 @@ export class PublicMarketDataProvider {
         this.snapshotCache.clear();
         this.okxSyncs.clear();
         this.bybitBooks.clear();
+        this.bybitQuotes.clear();
+        this.clearBybitResyncTimers();
         this.coinbaseBooks.clear();
 
         if (this.listeners.size === 0) return;
@@ -305,6 +330,8 @@ export class PublicMarketDataProvider {
   private cleanupSocket() {
     this.epoch++; this.cleanupBinanceMarket();
     this.binanceSyncs.clear(); this.fetchingSnapshots.clear(); this.gateBooks.clear(); this.feedHealth.clear();
+    this.bybitQuotes.clear();
+    this.clearBybitResyncTimers();
     for (const request of this.gateSnapshots.values()) request.abort();
     this.gateSnapshots.clear();
     if (this.reconnectTimer) {
@@ -342,6 +369,10 @@ export class PublicMarketDataProvider {
           try {
             this.socket.send("ping");
           } catch {}
+        } else if (this.provider === "bybit") {
+          try {
+            this.socket.send(JSON.stringify({ op: "ping" }));
+          } catch {}
         }
         if (this.listeners.size > 0 && now - this.lastMessageAt > 20_000) {
           this.announce("stale", "STALE", "No market frames received for 20s; triggering resync");
@@ -349,6 +380,45 @@ export class PublicMarketDataProvider {
         }
       }
     }, 5_000);
+  }
+
+  private nextTradeSequence(provider: StreamProvider, symbol: string): number {
+    const key = `${provider}:${symbol}`;
+    const next = (PublicMarketDataProvider.tradeSequences.get(key) ?? 0) + 1;
+    PublicMarketDataProvider.tradeSequences.set(key, next);
+    return next;
+  }
+
+  private resolveContractMultiplier(
+    symbol: string,
+    provider: "gateio" | "okx",
+    exchange: "GATEIO" | "OKX",
+  ): number | undefined {
+    try {
+      const contract = getContract(symbol, provider);
+      if (
+        contract.verified &&
+        contract.exchange === exchange &&
+        Number.isFinite(contract.multiplier) &&
+        contract.multiplier > 0
+      ) {
+        return contract.multiplier;
+      }
+    } catch {
+      /* Contract metadata not yet registered. */
+    }
+    return undefined;
+  }
+
+  private clearBybitResyncTimers(symbol?: string) {
+    if (symbol !== undefined) {
+      const timer = this.bybitResyncTimers.get(symbol);
+      if (timer) clearTimeout(timer);
+      this.bybitResyncTimers.delete(symbol);
+      return;
+    }
+    for (const timer of this.bybitResyncTimers.values()) clearTimeout(timer);
+    this.bybitResyncTimers.clear();
   }
 
   private stopWatchdog() {
@@ -486,7 +556,7 @@ export class PublicMarketDataProvider {
     if (event.type === "quote" && (!(event.bid > 0) || !(event.ask > event.bid) || !Number.isFinite(event.bidSize) || event.bidSize < 0 || !Number.isFinite(event.askSize) || event.askSize < 0)) return;
     if (!Number.isFinite(event.timestamp) || event.timestamp <= 0) return;
     if (event.timestamp > Date.now() + 5000) {
-      this.announce("degraded", "UNAVAILABLE", `Exchange timestamp is ${((event.timestamp - Date.now()) / 1000).toFixed(1)}s ahead of this device clock. Synchronize Windows date/time, then reconnect the feed.`);
+      this.announce("degraded", "UNAVAILABLE", `Exchange timestamp is ${((event.timestamp - Date.now()) / 1000).toFixed(1)}s ahead of this device clock. Synchronize your device clock, then reconnect the feed.`);
       return;
     }
     const now = Date.now();
@@ -782,8 +852,11 @@ export class PublicMarketDataProvider {
         ) continue;
         const size = safeNumber(trade.size);
         const symbol = String(trade.contract);
-        let multiplier: number | undefined;
-        try { const contract = getContract(symbol, "gateio"); if (contract.verified && contract.exchange === "GATEIO") multiplier = contract.multiplier; } catch { /* Unknown metadata keeps quote notional unavailable. */ }
+        const multiplier = this.resolveContractMultiplier(symbol, "gateio", "GATEIO");
+        if (multiplier === undefined) {
+          void fetchPublicInstrument("gateio", symbol).catch(() => {});
+          continue;
+        }
         this.emit(symbol, {
           type: "trade",
           provider: "gateio",
@@ -842,6 +915,12 @@ export class PublicMarketDataProvider {
   }
 
   private handleBybitMessage(message: Record<string, unknown>) {
+    if (message.op) {
+      if (message.success === false) {
+        this.announce("degraded", "UNAVAILABLE", `Bybit subscription error: ${String(message.ret_msg ?? "rejected")}`);
+      }
+      return;
+    }
     const topic = String(message.topic ?? "");
     const data = message.data;
     if (!topic || !data) return;
@@ -850,16 +929,33 @@ export class PublicMarketDataProvider {
       const payload = data as Record<string, unknown>;
       const symbol = String(payload.s ?? topic.split(".").at(-1) ?? "");
       const updateId = safeNumber(payload.u);
+      const crossSeq = payload.seq != null ? safeNumber(payload.seq) : undefined;
       const current = this.bybitBooks.get(symbol) ?? { book: new LocalOrderBook(), sequence: 0, valid: false };
       const type = String(message.type ?? "");
       if (type === "snapshot") {
         current.book.clear();
         current.sequence = updateId;
+        current.crossSequence = crossSeq;
         current.valid = true;
-      } else if (!current.valid || updateId <= current.sequence || updateId > current.sequence + 1) {
+      } else if (!current.valid) {
+        return;
+      } else if (updateId === 1) {
         current.valid = false;
         this.bybitBooks.set(symbol, current);
-        this.announce("syncing", "STALE", `Bybit ${symbol} order-book sequence gap; resync required`);
+        this.invalidateDepth(symbol, "GAP_DETECTED", `Bybit ${symbol} order-book reset; resynchronizing`);
+        this.sendSubscription(symbol, "UNSUBSCRIBE");
+        this.clearBybitResyncTimers(symbol);
+        this.bybitResyncTimers.set(symbol, setTimeout(() => {
+          this.bybitResyncTimers.delete(symbol);
+          if (this.provider === "bybit" && this.listeners.has(symbol)) {
+            this.sendSubscription(symbol, "SUBSCRIBE");
+          }
+        }, 500));
+        return;
+      } else if (
+        updateId <= current.sequence ||
+        (crossSeq !== undefined && current.crossSequence !== undefined && crossSeq < current.crossSequence)
+      ) {
         return;
       }
       const apply = (rows: unknown, side: "buy" | "sell") => {
@@ -870,6 +966,7 @@ export class PublicMarketDataProvider {
       };
       apply(payload.b, "buy"); apply(payload.a, "sell");
       current.sequence = updateId;
+      if (crossSeq !== undefined) current.crossSequence = crossSeq;
       this.bybitBooks.set(symbol, current);
       if (current.valid) this.emitDepth(symbol, "bybit", "BYBIT", current.book, current.sequence);
       return;
@@ -879,7 +976,17 @@ export class PublicMarketDataProvider {
       const trades = Array.isArray(data) ? data : [data];
       for (const t of trades) {
         const trade = t as Record<string, unknown>;
-        const symbol = String(trade.s);
+        const symbol = String(trade.s ?? "");
+        const eventId = typeof trade.i === "string" && trade.i.length > 0 ? trade.i : "";
+        if (!symbol || !eventId) continue;
+        const ids = this.bybitTradeIds.get(symbol) ?? new Set<string>();
+        if (ids.has(eventId)) continue;
+        ids.add(eventId);
+        if (ids.size > 4096) {
+          const oldest = ids.values().next().value;
+          if (oldest !== undefined) ids.delete(oldest);
+        }
+        this.bybitTradeIds.set(symbol, ids);
         this.emit(symbol, {
           type: "trade",
           provider: "bybit",
@@ -887,29 +994,61 @@ export class PublicMarketDataProvider {
           symbol,
           exchange: "BYBIT",
           timestamp: safeNumber(trade.T),
-          sequence: safeNumber(trade.i ?? Date.now()),
+          sequence: this.nextTradeSequence("bybit", symbol),
+          eventId,
+          sourceSequence: trade.seq != null ? String(trade.seq) : undefined,
           price: safeNumber(trade.p),
           quantity: safeNumber(trade.v),
           side: String(trade.S).toLowerCase() === "buy" ? "buy" : "sell",
+          quantityUnit: "base",
+          contractMultiplier: 1,
+          conditions: [
+            "raw-trade",
+            ...(trade.BT ? ["block-trade"] : []),
+            ...(trade.RPI ? ["rpi-trade"] : []),
+          ],
         });
       }
     } else if (topic.startsWith("tickers.")) {
       const ticker = (Array.isArray(data) ? data[0] : data) as Record<string, unknown>;
-      if (ticker) {
-        const symbol = String(ticker.symbol);
-        this.emit(symbol, {
-          type: "quote",
-          provider: "bybit",
-          environment: "live",
-          symbol,
-          exchange: "BYBIT",
-          timestamp: safeNumber(message.ts ?? Date.now()),
-          sequence: safeNumber(message.ts ?? Date.now()),
-          bid: safeNumber(ticker.bid1Price ?? ticker.lastPrice),
-          ask: safeNumber(ticker.ask1Price ?? ticker.lastPrice),
-          bidSize: safeNumber(ticker.bid1Size ?? 1),
-          askSize: safeNumber(ticker.ask1Size ?? 1),
-        });
+      if (ticker && typeof ticker.symbol === "string" && ticker.symbol) {
+        const symbol = ticker.symbol;
+        const cached = this.bybitQuotes.get(symbol) ?? {};
+        const optPos = (raw: unknown) => {
+          if (raw === undefined || raw === null || raw === "") return undefined;
+          const n = Number(raw);
+          return Number.isFinite(n) && n > 0 ? n : undefined;
+        };
+        const optNonNeg = (raw: unknown) => {
+          if (raw === undefined || raw === null || raw === "") return undefined;
+          const n = Number(raw);
+          return Number.isFinite(n) && n >= 0 ? n : undefined;
+        };
+        const bid = optPos(ticker.bid1Price);
+        const ask = optPos(ticker.ask1Price);
+        const bidSize = optNonNeg(ticker.bid1Size);
+        const askSize = optNonNeg(ticker.ask1Size);
+        if (bid !== undefined) cached.bid = bid;
+        if (ask !== undefined) cached.ask = ask;
+        if (bidSize !== undefined) cached.bidSize = bidSize;
+        if (askSize !== undefined) cached.askSize = askSize;
+        this.bybitQuotes.set(symbol, cached);
+        if (cached.bid !== undefined && cached.ask !== undefined && cached.ask > cached.bid) {
+          const ts = safeNumber(message.ts ?? Date.now());
+          this.emit(symbol, {
+            type: "quote",
+            provider: "bybit",
+            environment: "live",
+            symbol,
+            exchange: "BYBIT",
+            timestamp: ts,
+            sequence: ts,
+            bid: cached.bid,
+            ask: cached.ask,
+            bidSize: cached.bidSize ?? 0,
+            askSize: cached.askSize ?? 0,
+          });
+        }
       }
     }
   }
@@ -976,9 +1115,25 @@ export class PublicMarketDataProvider {
     const data = Array.isArray(message.data) ? (message.data as Record<string, unknown>[]) : [];
 
     if (channel === "trades" && data.length > 0) {
+      const multiplier = this.resolveContractMultiplier(symbol, "okx", "OKX");
+      if (multiplier === undefined) {
+        void fetchPublicInstrument("okx", symbol).catch(() => {});
+        return;
+      }
+      const ids = this.okxTradeIds.get(symbol) ?? new Set<string>();
       for (const t of data) {
         const px = safeNumber(t.px);
         const sz = safeNumber(t.sz);
+        const tradeId = t.tradeId != null ? String(t.tradeId) : undefined;
+        if (tradeId) {
+          if (ids.has(tradeId)) continue;
+          ids.add(tradeId);
+          if (ids.size > 4096) {
+            const oldest = ids.values().next().value;
+            if (oldest !== undefined) ids.delete(oldest);
+          }
+          this.okxTradeIds.set(symbol, ids);
+        }
         this.emit(symbol, {
           type: "trade",
           provider: "okx",
@@ -986,10 +1141,14 @@ export class PublicMarketDataProvider {
           symbol,
           exchange: "OKX",
           timestamp: safeNumber(t.ts),
-          sequence: safeNumber(t.tradeId ?? Date.now()),
+          sequence: this.nextTradeSequence("okx", symbol),
+          ...(tradeId ? { eventId: tradeId, sourceSequence: tradeId } : {}),
           price: px,
           quantity: Math.abs(sz),
           side: String(t.side).toLowerCase() === "buy" ? "buy" : "sell",
+          quantityUnit: "contracts",
+          contractMultiplier: multiplier,
+          conditions: ["raw-trade"],
         });
       }
       return;

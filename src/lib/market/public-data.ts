@@ -1,4 +1,5 @@
 import { fetchInstrument } from "./instrument";
+import { registerRuntimeContracts } from "./contracts";
 import { fetchGateioHistoricalBars, normalizeGateioSymbol, GATEIO_REST_URL, GateContractSchema, gateContractToMetadata } from "./gateio";
 import { fetchBinanceHistoricalBars } from "./binance";
 import { fetchBybitHistoricalBars } from "./bybit";
@@ -123,7 +124,12 @@ export async function fetchPublicInstrument(provider: DirectVenue, symbol: strin
   const key = `${provider}:${normalized}`;
   let entry = instruments.get(key);
   if (!entry || Date.now() - entry.at > 300000) {
-    const value = fetchInstrument(provider, symbol, undefined, publicFetch).catch(error => { instruments.delete(key); throw error; });
+    const value = fetchInstrument(provider, symbol, undefined, publicFetch)
+      .then((contract) => {
+        registerRuntimeContracts([contract]);
+        return contract;
+      })
+      .catch(error => { instruments.delete(key); throw error; });
     entry = { at: Date.now(), value }; instruments.set(key, entry);
     if (instruments.size > 200) instruments.delete(instruments.keys().next().value!);
   }

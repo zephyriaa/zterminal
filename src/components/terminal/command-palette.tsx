@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/command";
 import { useCustomization, type PreferenceSection } from "@/stores/customization";
 import { useWorkspace } from "@/stores/workspace";
+import { isTauriRuntime } from "@/lib/desktop/runtime";
 import { useContractCatalogue } from "@/hooks/use-contract-catalog";
 import { useWorkspaceDock, type DockPanelId } from "./docking/workspace-dock-controller";
 
@@ -117,7 +118,9 @@ export function CommandPalette() {
           <CommandItem
             value="save workspace layout"
             onSelect={() => {
-              const name = window.prompt("Workspace name", "Research Workspace");
+              const name = isTauriRuntime()
+                ? "Research Workspace Copy"
+                : window.prompt("Workspace name", "Research Workspace");
               if (name) saveWorkspace(name);
               setCommandOpen(false);
             }}

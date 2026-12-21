@@ -28,3 +28,10 @@ export function isSameOriginMutation(request: Request) {
   const origin = request.headers.get("origin");
   return origin === new URL(request.url).origin && request.headers.get("sec-fetch-site") !== "cross-site";
 }
+
+/** Native clients call APIs directly without cookies or browser origins. */
+export function extractNativeBearerToken(request: Request) {
+  if (request.headers.has("origin") || request.headers.has("cookie")) return null;
+  const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get("authorization") ?? "");
+  return match ? match[1] : null;
+}

@@ -69,7 +69,7 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
       <header className="zt-reference-header" aria-label="Terminal header">
         <div className="contents" inert={readOnly}>
         <button type="button" className="zt-reference-mark" onClick={() => dock.focusPanel("chart")} aria-label="Focus chart workspace" title="Chart workspace">
-          <Image src="/brand/zterminal-mark-kit-v1.png" alt="" width={24} height={24} priority />
+          <Image src="/brand/app-icon.svg" alt="" width={24} height={24} priority unoptimized />
         </button>
         <MobileResearchMenu />
         <span className="zt-header-separator" aria-hidden="true" />

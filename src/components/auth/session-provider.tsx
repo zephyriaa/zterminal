@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { SessionContext, type SessionContextValue } from "next-auth/react";
 import type { Session } from "next-auth";
 import { readVerifiedSession } from "@/lib/auth-session";
+import { getNativeSession, isTauriRuntime } from "@/lib/desktop/runtime";
 
 type AuthState = { session: Session | null; phase: "initializing" | "authenticated" | "unauthenticated" | "error" };
 const AuthHealth = createContext<{ phase: AuthState["phase"]; retry: () => Promise<Session | null> }>({ phase: "initializing", retry: async () => null });
@@ -14,6 +15,31 @@ export function ZTerminalSessionProvider({ children, session, initialError = fal
   const active = useRef<AbortController | null>(null);
   const sequence = useRef(0);
   const refresh = useCallback(async (data?: unknown): Promise<Session | null> => {
+    if (isTauriRuntime()) {
+      const revision = ++sequence.current;
+      try {
+        const nativeSession = await getNativeSession();
+        if (revision !== sequence.current) return null;
+        if (!nativeSession?.authenticated) {
+          setState({ session: null, phase: "unauthenticated" });
+          return null;
+        }
+        const mirrored: Session = {
+          user: {
+            id: nativeSession.user.id,
+            name: nativeSession.user.name,
+            email: nativeSession.user.email ?? undefined,
+            image: nativeSession.user.image ?? undefined,
+          } as Session["user"],
+          expires: nativeSession.expiresAt,
+        };
+        setState({ session: mirrored, phase: "authenticated" });
+        return mirrored;
+      } catch {
+        if (revision === sequence.current) setState({ session: null, phase: "error" });
+        return null;
+      }
+    }
     const revision = ++sequence.current;
     active.current?.abort();
     const controller = new AbortController(); active.current = controller;
@@ -36,6 +62,18 @@ export function ZTerminalSessionProvider({ children, session, initialError = fal
     }
   }, []);
   useEffect(() => {
+    if (isTauriRuntime()) {
+      void refresh();
+      const onNativeAuth = () => { void refresh(); };
+      window.addEventListener("zterminal:native-auth-changed", onNativeAuth);
+      const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("zterminal-native-auth");
+      if (channel) channel.onmessage = onNativeAuth;
+      return () => {
+        ++sequence.current;
+        window.removeEventListener("zterminal:native-auth-changed", onNativeAuth);
+        channel?.close();
+      };
+    }
     void refresh();
     const visible = () => { if (document.visibilityState === "visible") void refresh(); };
     const storage = (event: StorageEvent) => { if (event.key === "nextauth.message") void refresh(); };

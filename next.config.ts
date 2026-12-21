@@ -11,15 +11,22 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
-  { key: "Content-Security-Policy", value: `default-src 'self' 'unsafe-eval' 'unsafe-inline'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; connect-src 'self'${gatewayConnect} http://127.0.0.1:47321 wss://*.gate.io wss://*.binance.com https://*.gate.io https://*.binance.com https://api.binance.com https://api.bybit.com wss://stream.bybit.com https://www.okx.com wss://ws.okx.com wss://advanced-trade-ws.coinbase.com https://api.gateio.ws wss://fx-ws.gateio.ws https://accounts.google.com https://oauth2.googleapis.com https://lh3.googleusercontent.com; form-action 'self' https://accounts.google.com;` },
+  { key: "Content-Security-Policy", value: `default-src 'self' 'unsafe-eval' 'unsafe-inline'; script-src 'self' 'unsafe-eval' 'unsafe-inline' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; connect-src 'self'${gatewayConnect} http://127.0.0.1:47321 https://cloudflareinsights.com wss://*.gate.io wss://*.binance.com https://*.gate.io https://*.binance.com https://api.binance.com https://api.bybit.com wss://stream.bybit.com https://www.okx.com wss://ws.okx.com wss://advanced-trade-ws.coinbase.com https://api.gateio.ws wss://fx-ws.gateio.ws https://accounts.google.com https://oauth2.googleapis.com https://lh3.googleusercontent.com; form-action 'self' https://accounts.google.com;` },
 ];
 
-const nextConfig: NextConfig = {
+const isDesktopExport = process.env.ZTERMINAL_DESKTOP_EXPORT === "1";
+
+const baseConfig: NextConfig = {
   output: "standalone",
   // Node tracing selects pg-cloudflare's Node fallback during the build.
   // Include its Worker implementation for the Cloudflare bundle resolver.
   outputFileTracingIncludes: {
-    "/*": ["./node_modules/pg-cloudflare/dist/index.js"],
+    "/*": [
+      "./node_modules/pg-cloudflare/dist/index.js",
+      "./node_modules/pg-cloudflare/esm/index.mjs",
+      "./node_modules/.pnpm/pg-cloudflare@*/node_modules/pg-cloudflare/dist/index.js",
+      "./node_modules/.pnpm/pg-cloudflare@*/node_modules/pg-cloudflare/esm/index.mjs",
+    ],
   },
   // `npm run build` is a release gate: type errors must fail the build.
   reactStrictMode: true,
@@ -94,5 +101,22 @@ const nextConfig: NextConfig = {
     ];
   },
 };
+
+const desktopExportConfig: NextConfig = {
+  output: "export",
+  trailingSlash: true,
+  images: {
+    unoptimized: true,
+  },
+  reactStrictMode: true,
+  typescript: {
+    tsconfigPath: "tsconfig.desktop.json",
+  },
+  env: {
+    NEXT_PUBLIC_DESKTOP_EXPORT: "1",
+  },
+};
+
+const nextConfig: NextConfig = isDesktopExport ? desktopExportConfig : baseConfig;
 
 export default nextConfig;

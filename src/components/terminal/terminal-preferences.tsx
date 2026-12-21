@@ -8,6 +8,7 @@ import { COMMANDS, DEFAULT_CUSTOMIZATION, contrastRatio, defaultBindings, parseP
 import { PreferenceColor } from "./preference-color";
 import { ChartCustomization } from "./chart-customization";
 import { LayoutPreferences } from "./layout-preferences";
+import { saveExportFile } from "@/lib/desktop/runtime";
 export { useTerminalAppearance, hydrateTerminalAppearance } from "@/stores/terminal-appearance";
 
 type Section = "Appearance" | "Charts" | "Layout" | "Keyboard" | "Import / Export";
@@ -63,7 +64,16 @@ export function TerminalPreferences() {
       <button onClick={() => { update({ bindings: defaultBindings }); setMessage("Default shortcuts restored."); }}>Reset keyboard shortcuts</button>
     </section>}
     {visible.includes("Import / Export") && <section className="zt-preference-section"><h3>Portable preferences</h3><p>Includes application appearance, saved styles, templates, text size, motion and shortcuts. Workspace market data, drawings, scripts and account credentials stay in their workspaces.</p>
-      <button onClick={() => { const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, appearance, customization: preferences }, null, 2)], { type: "application/json" })); const link = document.createElement("a"); link.href = url; link.download = "zterminal-preferences.json"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); setMessage("Preferences exported."); }}>Export preferences</button>
+      <button onClick={() => {
+        const serialized = JSON.stringify({ version: 1, appearance, customization: preferences }, null, 2);
+        void saveExportFile("zterminal-preferences.json", serialized).then(saved => {
+          if (saved === true) { setMessage("Preferences exported."); return; }
+          if (saved === false) { setMessage("Export cancelled."); return; }
+          const url = URL.createObjectURL(new Blob([serialized], { type: "application/json" }));
+          const link = document.createElement("a"); link.href = url; link.download = "zterminal-preferences.json"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+          setMessage("Preferences exported.");
+        }).catch(() => setMessage("Failed to export preferences."));
+      }}>Export preferences</button>
       <label className="zt-preference-field">Import preference file<input type="file" accept=".json,application/json" onChange={async event => { const file = event.target.files?.[0]; setImported(null); if (!file) return; try { if (file.size > 2_000_000) throw new Error("Preference files must be smaller than 2 MB."); setImported(parsePreferenceFile(await file.text())); setMessage("File validated. Review the changes below before applying."); } catch { setMessage("Import rejected: invalid or incompatible preference file. Existing preferences are unchanged."); } event.target.value = ""; }} /></label>
       {imported && <div className="zt-import-preview"><h4>Import preview</h4><p>Replace application colors with {imported.appearance.preset}, density with {imported.appearance.density}, text size with {imported.customization.fontSize}px, motion preference and shortcut bindings.</p><p>Replace saved collections: {imported.customization.appearancePresets.length} appearances, {imported.customization.chartStyles.length} chart styles, {imported.customization.indicatorTemplates.length} indicator templates and {imported.customization.layoutTemplates.length} layouts. New-chart defaults will also be replaced.</p><button onClick={() => { update(imported.customization); updateAppearance(imported.appearance); setImported(null); setMessage("Imported preferences applied. Existing charts are unchanged."); }}>Apply imported preferences</button><button onClick={() => setImported(null)}>Cancel import</button></div>}
     </section>}

@@ -79,14 +79,31 @@ class Controller:
         process = limits = None
         try:
             (folder / "request.json").write_text(captured, encoding="utf-8")
+            analysis_job = json.loads(captured).get("operation") == "research_analysis"
+            cpu_seconds = 1200 if analysis_job else 120
             # No inherited application tokens, API keys or cloud credentials.
-            env = {k: os.environ[k] for k in ["SYSTEMROOT", "WINDIR", "SYSTEMDRIVE"] if k in os.environ}
+            env_keys = ["SYSTEMROOT", "WINDIR", "SYSTEMDRIVE"] if os.name == "nt" else ["PATH", "HOME", "LANG", "LC_ALL"]
+            env = {k: os.environ[k] for k in env_keys if k in os.environ}
             cache = self.root.parent / "numba-cache"
             cache.mkdir(exist_ok=True)
-            env.update(TEMP=str(folder), TMP=str(folder), NUMBA_CACHE_DIR=str(cache), NUMBA_NUM_THREADS="2", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", PYTHONUTF8="1")
-            process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("child.py")), str(folder)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=folder, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
-            analysis_job = json.loads(captured).get("operation") == "research_analysis"
-            limits = JobLimits(process.pid, self.memory_mb, cpu_seconds=1200 if analysis_job else 120)
+            env.update(TEMP=str(folder), TMP=str(folder), TMPDIR=str(folder), NUMBA_CACHE_DIR=str(cache), NUMBA_NUM_THREADS="2", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", PYTHONUTF8="1")
+            popen_kwargs = dict(stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=folder, env=env)
+            if os.name == "nt":
+                popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+            else:
+                import resource
+                mem_bytes = self.memory_mb * 1024 * 1024
+                def _posix_limits():
+                    resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))
+                    _, hard = resource.getrlimit(resource.RLIMIT_AS)
+                    if hard == resource.RLIM_INFINITY or mem_bytes <= hard:
+                        resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, hard))
+                    elif hard > 0:
+                        resource.setrlimit(resource.RLIMIT_AS, (hard, hard))
+                popen_kwargs["start_new_session"] = True
+                popen_kwargs["preexec_fn"] = _posix_limits
+            process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("child.py")), str(folder)], **popen_kwargs)
+            limits = JobLimits(process.pid, self.memory_mb, cpu_seconds=cpu_seconds)
             with self.lock:
                 active["limits"] = limits
             process.stdin.write(b"run\n")
@@ -105,7 +122,7 @@ class Controller:
                     try:
                         next_status = json.loads(status.read_text(encoding="utf-8"))
                     except PermissionError as error:
-                        if os.name == "nt" and getattr(error, "winerror", None) in (5, 32, 33):
+                        if getattr(error, "winerror", None) in (5, 32, 33):
                             continue  # The child is atomically replacing this status; retain the last one.
                         raise
                     if next_status.get("stage") in STAGES and any(job.get(k) != next_status.get(k) for k in ("stage", "completed", "total", "message")):

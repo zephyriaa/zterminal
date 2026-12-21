@@ -5,7 +5,8 @@ import { isWorkspaceRoute } from "@/lib/workspaces/route-storage";
 import { draftStorage, flushDraftWrites } from "@/lib/local-research/drafts";
 import { EXAMPLES } from "@/lib/local-research/examples";
 import { defaultResearchConfig, type Dataset, type Diagnostic, type IndicatorEvaluationResult, type ResearchAnalysis, type ResearchConfig, type ResearchJob, type ResearchResult, type ScriptRecord, type ScriptInspection, type ResearchInstrument } from "@/lib/local-research/contracts";
-import { capabilities, helper, HelperError, pairHelper } from "@/lib/local-research/client";
+import { capabilities, hasHelperToken, helper, HelperError, pairHelper } from "@/lib/local-research/client";
+import { ensureLocalHelper, getHelperPairingCode, IS_DESKTOP_EXPORT, isTauriRuntime } from "@/lib/desktop/runtime";
 import { supportsCurrentResearch } from "@/lib/local-research/compatibility";
 import { intervalMs, validateConfig, validateResearchDataset } from "@/lib/local-research/dataset";
 import { publicResearchInstrument, publicResearchHistory, researchRangeIssue } from "@/lib/local-research/market-data";
@@ -33,7 +34,35 @@ type State = {
 let abort: AbortController | null = null;
 let jobGeneration = 0;
 let resultGeneration = 0;
+let connectGeneration = 0;
+let inflightAutoConnect: Promise<void> | null = null;
 const finished = (job: ResearchJob | null) => !job || ["complete", "failed", "cancelled"].includes(job.stage);
+
+export function isPairingInfoUsable(
+  pairing: { code?: string; expiresAt?: number; consumed?: boolean; locked?: boolean } | null | undefined,
+  nowMs = Date.now(),
+): boolean {
+  return Boolean(
+    pairing?.code &&
+    !pairing.consumed &&
+    !pairing.locked &&
+    typeof pairing.expiresAt === "number" &&
+    pairing.expiresAt > nowMs,
+  );
+}
+
+export function resolveHelperConnectError(startupError: string | null, cause: unknown): HelperError {
+  if (cause instanceof HelperError) {
+    if (startupError && cause.code === "unavailable") {
+      return new HelperError(startupError, "unavailable");
+    }
+    return cause;
+  }
+  if (startupError) {
+    return new HelperError(startupError, "unavailable");
+  }
+  return new HelperError(cause instanceof Error ? cause.message : String(cause), "unavailable");
+}
 
 export const useResearch = create<State>()(persist((set, get) => ({
   holdoutUsage: [], saveStatus: "Browser autosave active", helperFeatures: [], analyses: [],
@@ -76,7 +105,9 @@ export const useResearch = create<State>()(persist((set, get) => ({
     try {
       let data: ResearchInstrument;
       if (get().connection === "connected" && get().helperFeatures.includes("local_market_data_v1")) data = await helper.instrument(provider, symbol);
-      else {
+      else if (IS_DESKTOP_EXPORT || isTauriRuntime()) {
+        data = await publicResearchInstrument(provider, symbol);
+      } else {
         try {
           const response = await fetch(`/api/research-instrument?${new URLSearchParams({ provider, symbol })}`, { signal: AbortSignal.timeout(15_000) });
           if (!response.ok) throw new Error("Edge metadata unavailable");
@@ -95,19 +126,85 @@ export const useResearch = create<State>()(persist((set, get) => ({
     set(s => ({ activeId: id, diagnostic: null, drafts: { ...s.drafts, [id]: { id, name, kind, description: "", source: template, savedSource: "", revision: 0, updatedAt: Date.now() } } }));
   },
   connect: async code => {
+    if (!code && inflightAutoConnect) return inflightAutoConnect;
+    const attempt = ++connectGeneration;
     const generation = jobGeneration;
     const selection = resultGeneration;
     set({ connection: "checking", error: "" });
-    try {
-      const caps = await capabilities();
-      if (!supportsCurrentResearch(caps)) throw new HelperError("This workbench requires research schema 2, analyses and dataset-bound Python indicators. Update the Windows x64 Helper, then reconnect. Existing research archives are preserved.", "incompatible");
-      if (code) await pairHelper(code);
-      const [scripts, artifacts, archived] = await Promise.all([helper.scripts(), helper.artifacts(), helper.results()]);
-      const records = [...scripts.map(script => ({ ...script, kind: "strategy" as const })), ...artifacts.filter(artifact => artifact.kind === "indicator")];
-      set(s => ({ connection: "connected", helperVersion: caps.version, helperFeatures: caps.features ?? [], archived, drafts: { ...s.drafts, ...Object.fromEntries(records.map(record => [record.id, s.drafts[record.id] && s.drafts[record.id].source !== s.drafts[record.id].savedSource ? s.drafts[record.id] : record])) } }));
-      const pending = caps.activeJob ?? (!finished(get().job) && get().job?.id !== "preparing" ? get().job?.id : null);
-      if (pending) { const job = await helper.job(pending); if (generation !== jobGeneration) return; set({ job }); void watch(job.id, selection); }
-    } catch (error) { if (generation === jobGeneration) set({ connection: error instanceof HelperError ? error.code === "request_failed" ? "unavailable" : error.code : "unavailable", helperVersion: null, helperFeatures: [], error: (error as Error).message }); }
+    const task = (async () => {
+      let startupError: string | null = null;
+      let unlistenBootstrap: (() => void) | null = null;
+      try {
+        if (!code && isTauriRuntime()) {
+          try {
+            const { listen } = await import("@tauri-apps/api/event");
+            if (attempt === connectGeneration) {
+              unlistenBootstrap = await listen<{ stage?: string; detail?: string }>("helper-bootstrap-status", event => {
+                if (attempt !== connectGeneration) return;
+                const detail = event.payload?.detail;
+                if (!detail) return;
+                if (event.payload?.stage === "failed") {
+                  set({ saveStatus: detail, error: detail });
+                } else {
+                  set({ saveStatus: detail });
+                }
+              });
+            }
+          } catch {
+            // Event subscription is best-effort outside Tauri webviews.
+          }
+          if (attempt !== connectGeneration) return;
+          try {
+            await ensureLocalHelper();
+          } catch (err) {
+            startupError = err instanceof Error ? err.message : String(err);
+          }
+          if (attempt !== connectGeneration) return;
+        }
+        const caps = await capabilities();
+        if (attempt !== connectGeneration) return;
+        if (!supportsCurrentResearch(caps)) throw new HelperError("This workbench requires research schema 2, analyses and dataset-bound Python indicators. Update ZTerminal Helper, then reconnect. Existing research archives are preserved.", "incompatible");
+        if (code) await pairHelper(code);
+        else if (isTauriRuntime() && !hasHelperToken()) {
+          const pairing = await getHelperPairingCode().catch(() => null);
+          if (attempt !== connectGeneration) return;
+          if (pairing && isPairingInfoUsable(pairing)) {
+            await pairHelper(pairing.code);
+          }
+        }
+        if (attempt !== connectGeneration) return;
+        const [scripts, artifacts, archived] = await Promise.all([helper.scripts(), helper.artifacts(), helper.results()]);
+        if (attempt !== connectGeneration) return;
+        const records = [...scripts.map(script => ({ ...script, kind: "strategy" as const })), ...artifacts.filter(artifact => artifact.kind === "indicator")];
+        set(s => ({ connection: "connected", helperVersion: caps.version, helperFeatures: caps.features ?? [], archived, drafts: { ...s.drafts, ...Object.fromEntries(records.map(record => [record.id, s.drafts[record.id] && s.drafts[record.id].source !== s.drafts[record.id].savedSource ? s.drafts[record.id] : record])) } }));
+        const pending = caps.activeJob ?? (!finished(get().job) && get().job?.id !== "preparing" ? get().job?.id : null);
+        if (pending) {
+          const job = await helper.job(pending);
+          if (attempt !== connectGeneration || generation !== jobGeneration) return;
+          set({ job });
+          void watch(job.id, selection);
+        }
+      } catch (error) {
+        if (attempt === connectGeneration && generation === jobGeneration) {
+          const resolved = resolveHelperConnectError(startupError, error);
+          set({
+            connection: resolved.code === "request_failed" ? "unavailable" : resolved.code,
+            helperVersion: null,
+            helperFeatures: [],
+            error: resolved.message,
+          });
+        }
+      } finally {
+        unlistenBootstrap?.();
+      }
+    })();
+    if (!code) {
+      inflightAutoConnect = task;
+      task.finally(() => {
+        if (inflightAutoConnect === task) inflightAutoConnect = null;
+      });
+    }
+    return task;
   },
   save: async (name, copy = false) => {
     const snapshot = structuredClone(get().drafts[get().activeId]);
@@ -169,7 +266,7 @@ export const useResearch = create<State>()(persist((set, get) => ({
       if (!script.source.trim()) throw new Error(`Write a Python ${script.kind === "indicator" ? "indicator" : "strategy"} before running.`);
       if (script.kind === "indicator" && (script.revision < 1 || script.source !== script.savedSource)) throw new Error("Save the current indicator source before previewing it so the evaluation references an immutable revision.");
       const caps = await capabilities();
-      if (!supportsCurrentResearch(caps)) throw new HelperError("Update and reconnect the Windows x64 Helper: this workbench requires research schema 2, analyses and dataset-bound Python indicators.", "incompatible");
+      if (!supportsCurrentResearch(caps)) throw new HelperError("Update and reconnect ZTerminal Helper: this workbench requires research schema 2, analyses and dataset-bound Python indicators.", "incompatible");
       if (signal.aborted || generation !== jobGeneration) return;
       let resolvedParams = params;
       if (modern && script.kind !== "indicator") {
@@ -198,7 +295,9 @@ export const useResearch = create<State>()(persist((set, get) => ({
         const rangeIssue = researchRangeIssue(config);
         if (rangeIssue) throw new Error(rangeIssue);
         if (get().helperFeatures.includes("local_market_data_v1")) dataset = await helper.history(config, signal);
-        else {
+        else if (IS_DESKTOP_EXPORT || isTauriRuntime()) {
+          dataset = await publicResearchHistory(config, signal);
+        } else {
           try {
             const response = await fetch(`/api/research-data?${query}`, { signal, cache: "no-store" });
             const payload = await response.json();

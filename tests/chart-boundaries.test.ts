@@ -30,6 +30,7 @@ test("only focused chart captures, using current rendered market identity", () =
     chartRef: { current: { takeScreenshot: () => { captures++; return {}; } } },
     applyZTerminalWatermark: (_canvas: unknown, symbol: string, timeframe: string) => { watermarks.push([symbol, timeframe]); return { toDataURL: () => "data:image/png,fixture" }; },
     document: { createElement: () => ({ set download(value: string) { downloads.push(value); }, click() {} }), body: { appendChild() {}, removeChild() {} } }, Date,
+    isTauriRuntime: () => false,
   });
   const event = { detail: { mode: "download", symbol: "BTCUSDT", timeframe: "1m", filename: "wrong-primary.png" } };
   handler(event);

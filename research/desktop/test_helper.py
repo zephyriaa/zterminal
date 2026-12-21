@@ -2,6 +2,8 @@ import copy
 import hashlib
 import http.client
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 import tempfile
@@ -158,6 +160,19 @@ class APITests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/v1/capabilities")[0], 200)
         self.assertEqual(self.request("GET", "/v1/scripts")[0], 403)
         self.assertEqual(self.request("GET", "/v1/capabilities", Origin="https://attacker.example")[0], 403)
+
+    @unittest.skipIf(os.name == "nt", "POSIX file permissions")
+    def test_posix_helper_root_and_pairing_permissions(self):
+        root = Path(self.temp.name) / "shared-root"
+        root.mkdir()
+        os.chmod(root, 0o755)
+        tmp = root / "pairing.tmp"
+        tmp.write_text("stale", encoding="utf-8")
+        os.chmod(tmp, 0o644)
+        service = Service(root)
+        service.publish()
+        self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((root / "pairing.json").stat().st_mode), 0o600)
         self.assertEqual(self.request("GET", "/v1/capabilities", Host="attacker.example")[0], 403)
         status, paired = self.request("POST", "/v1/pair", {"code": self.service.code})
         self.assertEqual(status, 200)

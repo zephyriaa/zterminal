@@ -15,7 +15,7 @@ export interface DatasetMetadata {
   id: string; // `${symbol}:${timeframe}`
   symbol: string;
   timeframe: string;
-  source: "binance" | "gateio" | "custom_csv" | "custom_parquet";
+  source: "binance" | "gateio" | "bybit" | "okx" | "custom_csv" | "custom_parquet";
   description?: string;
   earliestMs: number;
   latestMs: number;
@@ -243,9 +243,14 @@ export async function purgeDataset(datasetId?: string): Promise<void> {
   }
 }
 
+function normalizeCachedSymbol(provider: string, symbol: string): string | null {
+  const input = provider === "okx" ? symbol.trim().toUpperCase().replace(/-SWAP$/, "") : symbol;
+  return normalizeGateioSymbol(input);
+}
+
 /** Full provenance is retained separately from legacy unqualified bar records. */
 function chartCacheKey(provider: string, symbol: string, timeframe: Timeframe, to: number, count: number) {
-  const native = normalizeGateioSymbol(symbol);
+  const native = normalizeCachedSymbol(provider, symbol);
   if (!native) throw new Error("Unsupported cached instrument");
   const range = chartHistoryRange(to, count, timeframe);
   return `${provider}:${native}:${timeframe}:${count}:${range.from}:${range.lastOpen}`;
@@ -266,10 +271,11 @@ export async function cacheChartHistory(result: BarsResult) {
 /** Only initial charts may explicitly opt into an older saved window; research and paging require their requested range. */
 export function restoreCachedChartHistory(result: BarsResult | undefined, provider: string, symbol: string, timeframe: Timeframe, to: number, count: number, allowOlder = false): BarsResult | null {
   try {
-    if (!result || result.selectedProvider !== provider || result.effectiveProvider !== provider || result.timeframe !== timeframe || result.requestedCount !== count || result.environment !== "live" || result.integrity !== "provider-ohlcv" || !result.contract?.verified || result.contract.product !== "perpetual" || result.contract.exchange.toLowerCase() !== provider || normalizeGateioSymbol(result.contract.symbol) !== normalizeGateioSymbol(symbol) || normalizeGateioSymbol(result.symbol) !== normalizeGateioSymbol(symbol) || result.nativeSymbol !== result.contract.symbol || !Number.isFinite(result.retrievedAt) || result.retrievedAt <= 0 || result.retrievedAt > Date.now() || result.requestedTo > to || result.timestampUnit !== "ms") return null;
+    const normalizedSymbol = normalizeCachedSymbol(provider, symbol);
+    if (!result || !normalizedSymbol || result.selectedProvider !== provider || result.effectiveProvider !== provider || result.timeframe !== timeframe || result.requestedCount !== count || result.environment !== "live" || result.integrity !== "provider-ohlcv" || !result.contract?.verified || result.contract.product !== "perpetual" || result.contract.exchange.toLowerCase() !== provider || normalizeCachedSymbol(provider, result.contract.symbol) !== normalizedSymbol || normalizeCachedSymbol(provider, result.symbol) !== normalizedSymbol || result.nativeSymbol !== result.contract.symbol || !Number.isFinite(result.retrievedAt) || result.retrievedAt <= 0 || result.retrievedAt > Date.now() || result.requestedTo > to || result.timestampUnit !== "ms") return null;
     if (!allowOlder && chartCacheKey(provider, symbol, timeframe, to, count) !== chartCacheKey(provider, result.symbol, timeframe, result.requestedTo, result.requestedCount)) return null;
     const bars = normalizeChartBars(result.bars), range = chartHistoryRange(result.requestedTo, result.requestedCount, timeframe);
-    if (!bars.length || result.sourceTimestamp !== bars.at(-1)?.t || result.requestedFrom !== range.from || result.gapCount !== range.expected - bars.length || bars.some(bar => bar.t < range.from || bar.t >= result.requestedTo || alignToTimeframe(bar.t, timeframe) !== bar.t) || result.volumeUnit !== (provider === "gateio" ? "contracts" : "base")) return null;
+    if (!bars.length || result.sourceTimestamp !== bars.at(-1)?.t || result.requestedFrom !== range.from || result.gapCount !== range.expected - bars.length || bars.some(bar => bar.t < range.from || bar.t >= result.requestedTo || alignToTimeframe(bar.t, timeframe) !== bar.t) || result.volumeUnit !== (["gateio", "okx"].includes(provider) ? "contracts" : "base")) return null;
     return { ...result, bars, cache: "disk", dataStatus: "STALE" };
   } catch { return null; }
 }

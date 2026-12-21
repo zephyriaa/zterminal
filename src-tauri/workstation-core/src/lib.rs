@@ -18,6 +18,8 @@ use zt_storage::{SegmentKey, SegmentStore};
 
 pub type Result<T> = std::result::Result<T, String>;
 pub const MAX_IMPORT_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_MIRRORED_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024 + 512 * 1024;
+pub const MAX_CALENDAR_CACHE_BYTES: usize = 4 * 1024 * 1024;
 pub mod catalog;
 pub mod presentation;
 pub mod native;
@@ -97,6 +99,61 @@ pub struct ChartBar {
     pub v: f64,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MirroredWorkspaceInput {
+    pub id: String,
+    pub owner_id: Option<String>,
+    pub updated_at_ms: i64,
+    pub last_opened_at_ms: i64,
+    pub dirty: bool,
+    pub cloud_revision: Option<i64>,
+    pub payload: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MirroredWorkspaceRow {
+    pub id: String,
+    pub owner_id: Option<String>,
+    pub updated_at_ms: i64,
+    pub last_opened_at_ms: i64,
+    pub dirty: bool,
+    pub cloud_revision: Option<i64>,
+    pub payload: String,
+    pub hash: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarCacheEntry {
+    pub provider_id: String,
+    pub fetched_at_ms: i64,
+    pub payload: String,
+}
+
+fn validate_mirrored_id(id: &str) -> Result<()> {
+    if id.trim().is_empty()
+        || id.len() > 128
+        || id.chars().any(|ch| ch.is_control() || matches!(ch, '/' | '\\'))
+    {
+        return Err("Invalid mirrored workspace identifier".into());
+    }
+    Ok(())
+}
+
+fn validate_calendar_provider_id(provider_id: &str) -> Result<()> {
+    if provider_id.is_empty()
+        || provider_id.len() > 32
+        || !provider_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+    {
+        return Err("Invalid calendar cache provider identifier".into());
+    }
+    Ok(())
+}
+
 pub struct Store {
     conn: Connection,
     root: PathBuf,
@@ -113,7 +170,7 @@ impl Store {
         let version: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(err)?;
-        if version > 2 {
+        if version > 4 {
             return Err("Unsupported newer workstation database; no downgrade performed".into());
         }
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
@@ -132,6 +189,38 @@ impl Store {
                 CREATE TABLE studies(id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL, source_hash TEXT NOT NULL, source_bytes INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL);
                 CREATE TABLE catalog_trash(id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload BLOB NOT NULL, deleted_at_ms INTEGER NOT NULL);
                 PRAGMA user_version=2;").map_err(err)?;
+            tx.commit().map_err(err)?;
+        }
+        if version < 3 {
+            let tx = conn.transaction().map_err(err)?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS workspace_snapshots_v3(
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT,
+                    updated_at_ms INTEGER NOT NULL,
+                    last_opened_at_ms INTEGER NOT NULL,
+                    dirty INTEGER NOT NULL DEFAULT 0,
+                    cloud_revision INTEGER,
+                    payload BLOB NOT NULL,
+                    hash TEXT NOT NULL
+                );
+                PRAGMA user_version=3;",
+            )
+            .map_err(err)?;
+            tx.commit().map_err(err)?;
+        }
+        if version < 4 {
+            let tx = conn.transaction().map_err(err)?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS calendar_cache(
+                    provider_id TEXT PRIMARY KEY,
+                    fetched_at_ms INTEGER NOT NULL,
+                    payload BLOB NOT NULL,
+                    hash TEXT NOT NULL
+                );
+                PRAGMA user_version=4;",
+            )
+            .map_err(err)?;
             tx.commit().map_err(err)?;
         }
         Ok(Self { conn, root })
@@ -520,6 +609,158 @@ impl Store {
             }
         }
     }
+
+    pub fn mirror_workspace_snapshot(&mut self, input: MirroredWorkspaceInput) -> Result<String> {
+        validate_mirrored_id(&input.id)?;
+        if input.payload.is_empty() || input.payload.len() > MAX_MIRRORED_SNAPSHOT_BYTES {
+            return Err("Mirrored workspace snapshot exceeds size bounds".into());
+        }
+        serde_json::from_str::<serde_json::Value>(&input.payload)
+            .map_err(|_| "Mirrored workspace snapshot must be valid JSON".to_string())?;
+        let payload_bytes = input.payload.as_bytes();
+        let digest = hash(payload_bytes);
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(err)?;
+        tx.execute(
+            "INSERT INTO workspace_snapshots_v3(id, owner_id, updated_at_ms, last_opened_at_ms, dirty, cloud_revision, payload, hash)
+             VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               owner_id=excluded.owner_id,
+               updated_at_ms=excluded.updated_at_ms,
+               last_opened_at_ms=excluded.last_opened_at_ms,
+               dirty=excluded.dirty,
+               cloud_revision=excluded.cloud_revision,
+               payload=excluded.payload,
+               hash=excluded.hash",
+            params![
+                input.id,
+                input.owner_id,
+                input.updated_at_ms,
+                input.last_opened_at_ms,
+                i64::from(input.dirty),
+                input.cloud_revision,
+                payload_bytes,
+                digest
+            ],
+        )
+        .map_err(err)?;
+        tx.commit().map_err(err)?;
+        Ok(digest)
+    }
+
+    pub fn list_mirrored_workspaces(&self) -> Result<Vec<MirroredWorkspaceRow>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, owner_id, updated_at_ms, last_opened_at_ms, dirty, cloud_revision, payload, hash
+                 FROM workspace_snapshots_v3
+                 ORDER BY MAX(last_opened_at_ms, updated_at_ms) DESC, id ASC",
+            )
+            .map_err(err)?;
+        let raw_rows = stmt
+            .query_map([], |r| {
+                let dirty_int: i64 = r.get(4)?;
+                let payload: Vec<u8> = r.get(6)?;
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                    dirty_int != 0,
+                    r.get::<_, Option<i64>>(5)?,
+                    payload,
+                    r.get::<_, String>(7)?,
+                ))
+            })
+            .map_err(err)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(err)?;
+
+        let mut rows = Vec::with_capacity(raw_rows.len());
+        for (id, owner_id, updated_at_ms, last_opened_at_ms, dirty, cloud_revision, bytes, row_hash) in raw_rows {
+            if hash(&bytes) != row_hash {
+                return Err("Mirrored workspace integrity failed".into());
+            }
+            let payload = String::from_utf8(bytes).map_err(err)?;
+            rows.push(MirroredWorkspaceRow {
+                id,
+                owner_id,
+                updated_at_ms,
+                last_opened_at_ms,
+                dirty,
+                cloud_revision,
+                payload,
+                hash: row_hash,
+            });
+        }
+        Ok(rows)
+    }
+
+    pub fn delete_mirrored_workspace(&mut self, id: &str) -> Result<bool> {
+        validate_mirrored_id(id)?;
+        let removed = self
+            .conn
+            .execute("DELETE FROM workspace_snapshots_v3 WHERE id=?", [id])
+            .map_err(err)?;
+        Ok(removed > 0)
+    }
+
+    pub fn get_calendar_cache(&self, provider_id: &str) -> Result<Option<CalendarCacheEntry>> {
+        validate_calendar_provider_id(provider_id)?;
+        let row: Option<(i64, Vec<u8>, String)> = self
+            .conn
+            .query_row(
+                "SELECT fetched_at_ms, payload, hash FROM calendar_cache WHERE provider_id=?",
+                [provider_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(err)?;
+        let Some((fetched_at_ms, bytes, row_hash)) = row else {
+            return Ok(None);
+        };
+        if hash(&bytes) != row_hash {
+            return Err("Local calendar cache integrity check failed".into());
+        }
+        let payload = String::from_utf8(bytes).map_err(err)?;
+        Ok(Some(CalendarCacheEntry {
+            provider_id: provider_id.to_string(),
+            fetched_at_ms,
+            payload,
+        }))
+    }
+
+    pub fn put_calendar_cache(
+        &mut self,
+        provider_id: &str,
+        fetched_at_ms: i64,
+        payload: &str,
+    ) -> Result<()> {
+        validate_calendar_provider_id(provider_id)?;
+        if payload.is_empty() || payload.len() > MAX_CALENDAR_CACHE_BYTES {
+            return Err("Calendar cache payload exceeds size bounds".into());
+        }
+        let payload_bytes = payload.as_bytes();
+        let digest = hash(payload_bytes);
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(err)?;
+        tx.execute(
+            "INSERT INTO calendar_cache(provider_id, fetched_at_ms, payload, hash)
+             VALUES(?, ?, ?, ?)
+             ON CONFLICT(provider_id) DO UPDATE SET
+               fetched_at_ms=excluded.fetched_at_ms,
+               payload=excluded.payload,
+               hash=excluded.hash",
+            params![provider_id, fetched_at_ms, payload_bytes, digest],
+        )
+        .map_err(err)?;
+        tx.commit().map_err(err)?;
+        Ok(())
+    }
 }
 
 fn units(value: &str, step: f64) -> Result<i64> {
@@ -766,5 +1007,104 @@ mod tests {
             too_many.push_str(&format!("{},10,12,9,11,2\n", i * 60_000u64));
         }
         assert!(parse_csv(&import(&too_many), u64::MAX / 1_000_000).is_err());
+    }
+
+    #[test]
+    fn mirrored_v3_snapshots_upgrade_from_v2_and_fail_closed_on_tampering() {
+        let root = tempfile::tempdir().unwrap();
+        let db_path = root.path().join("workstation.sqlite3");
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE artifacts(hash TEXT PRIMARY KEY, bytes BLOB NOT NULL);
+                 CREATE TABLE workspaces(id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL, payload BLOB NOT NULL, hash TEXT NOT NULL);
+                 CREATE TABLE state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 CREATE TABLE workspace_metadata(id TEXT PRIMARY KEY, updated_at_ms INTEGER NOT NULL);
+                 CREATE TABLE studies(id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL, source_hash TEXT NOT NULL, source_bytes INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL);
+                 CREATE TABLE catalog_trash(id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload BLOB NOT NULL, deleted_at_ms INTEGER NOT NULL);
+                 PRAGMA user_version=2;",
+            )
+            .unwrap();
+        }
+
+        let mut store = Store::open(root.path()).unwrap();
+        let version: u32 = store
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 4);
+
+        // Existing v2 workspaces remain functional after v3 migration.
+        store.create("legacy-one".into(), "Legacy".into()).unwrap();
+        assert_eq!(store.list().unwrap().len(), 1);
+
+        let digest = store
+            .mirror_workspace_snapshot(MirroredWorkspaceInput {
+                id: "123e4567-e89b-12d3-a456-426614174000".into(),
+                owner_id: None,
+                updated_at_ms: 1_700_000_000_000,
+                last_opened_at_ms: 1_700_000_000_500,
+                dirty: false,
+                cloud_revision: None,
+                payload: r#"{"snapshot":{"id":"123e4567-e89b-12d3-a456-426614174000"}}"#.into(),
+            })
+            .unwrap();
+        assert_eq!(digest.len(), 64);
+
+        drop(store);
+        let mut reopened = Store::open(root.path()).unwrap();
+        let rows = reopened.list_mirrored_workspaces().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "123e4567-e89b-12d3-a456-426614174000");
+
+        // Oversized payload is rejected.
+        assert!(reopened
+            .mirror_workspace_snapshot(MirroredWorkspaceInput {
+                id: "oversized".into(),
+                owner_id: None,
+                updated_at_ms: 1,
+                last_opened_at_ms: 1,
+                dirty: false,
+                cloud_revision: None,
+                payload: "x".repeat(MAX_MIRRORED_SNAPSHOT_BYTES + 1),
+            })
+            .is_err());
+
+        // Tampered payload fails integrity check on read.
+        reopened
+            .conn
+            .execute("UPDATE workspace_snapshots_v3 SET payload=X'7B7D'", [])
+            .unwrap();
+        assert!(reopened.list_mirrored_workspaces().is_err());
+
+        assert!(reopened
+            .delete_mirrored_workspace("123e4567-e89b-12d3-a456-426614174000")
+            .unwrap());
+        assert!(reopened.list_mirrored_workspaces().unwrap().is_empty());
+    }
+
+    #[test]
+    fn calendar_cache_persists_and_fails_closed_on_tampering() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::open(root.path()).unwrap();
+        assert!(store.get_calendar_cache("bls").unwrap().is_none());
+
+        store
+            .put_calendar_cache("bls", 1_700_000_000_000, "BEGIN:VCALENDAR\nEND:VCALENDAR")
+            .unwrap();
+        let entry = store.get_calendar_cache("bls").unwrap().unwrap();
+        assert_eq!(entry.provider_id, "bls");
+        assert_eq!(entry.fetched_at_ms, 1_700_000_000_000);
+        assert!(entry.payload.contains("VCALENDAR"));
+
+        assert!(store
+            .put_calendar_cache("bls", 1_700_000_000_000, &"x".repeat(MAX_CALENDAR_CACHE_BYTES + 1))
+            .is_err());
+
+        store
+            .conn
+            .execute("UPDATE calendar_cache SET payload=X'7B7D' WHERE provider_id='bls'", [])
+            .unwrap();
+        assert!(store.get_calendar_cache("bls").is_err());
     }
 }

@@ -7,6 +7,7 @@ import { useWorkspace, type SavedWorkspace } from "@/stores/workspace";
 import { workspaceChartDocuments } from "@/lib/chart/workspace-snapshot";
 import { useChartDocuments } from "@/stores/chart-documents";
 import { parseCloudWorkspace } from "@/lib/workspace-payload";
+import { cloudApiRequest, isTauriRuntime } from "@/lib/desktop/runtime";
 
 type CloudWorkspaceResponse = {
   workspaces?: Array<{
@@ -50,11 +51,14 @@ export function CloudSyncBridge() {
         requests.get(id)?.abort();
         const controller = new AbortController(); requests.set(id, controller);
         useCloudSyncStatus.setState({ status: "Saving drawings…" });
-        void fetch("/api/cloud/workspaces", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(entry.snapshot), signal: controller.signal })
-          .then(response => {
+        const saveOp = isTauriRuntime()
+          ? cloudApiRequest("POST", "/api/cloud/workspaces", entry.snapshot).then(r => r.status >= 200 && r.status < 300)
+          : fetch("/api/cloud/workspaces", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(entry.snapshot), signal: controller.signal }).then(r => r.ok);
+        void saveOp
+          .then(ok => {
             if (controller.signal.aborted) return;
-            if (response.ok && pending.current.get(id) === entry) pending.current.delete(id);
-            useCloudSyncStatus.setState({ status: response.ok ? "Drawings synced" : "Cloud save failed · saved locally" });
+            if (ok && pending.current.get(id) === entry) pending.current.delete(id);
+            useCloudSyncStatus.setState({ status: ok ? "Drawings synced" : "Cloud save failed · saved locally" });
           })
           .catch(error => { if (!controller.signal.aborted && error instanceof Error) useCloudSyncStatus.setState({ status: "Cloud unreachable · saved locally" }); })
           .finally(() => { if (requests.get(id) === controller) requests.delete(id); });
@@ -99,11 +103,19 @@ export function CloudSyncBridge() {
     useCloudSyncStatus.setState({ status: "Syncing workspaces…" });
     let cancelled = false;
 
-    void fetch("/api/cloud/workspaces", { credentials: "same-origin", cache: "no-store" })
-      .then(async (response) => {
+    const loadCloud = isTauriRuntime()
+      ? cloudApiRequest<CloudWorkspaceResponse>("GET", "/api/cloud/workspaces").then(res => {
+          if (res.status < 200 || res.status >= 300) throw new Error("Cloud sync unavailable");
+          return res.body;
+        })
+      : fetch("/api/cloud/workspaces", { credentials: "same-origin", cache: "no-store" }).then(async (response) => {
+          if (!response.ok) throw new Error("Cloud sync unavailable");
+          return (await response.json()) as CloudWorkspaceResponse;
+        });
+
+    void loadCloud
+      .then((result) => {
         if (cancelled) return;
-        if (!response.ok) throw new Error("Cloud sync unavailable");
-        const result = (await response.json()) as CloudWorkspaceResponse;
         const workspaces = (result.workspaces ?? []).map(parseCloudWorkspace).filter((workspace): workspace is NonNullable<typeof workspace> => workspace !== null);
         if (!cancelled) {
           const local = useWorkspace.getState();

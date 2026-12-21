@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { authorizeNative, nativeAuthorization, nativeConsent, verifyNativeConsent } from "@/lib/native-auth";
+import { authorizeNative, nativeAuthorization, nativeClientDisplayName, nativeConsent, NATIVE_LINUX_CLIENT, verifyNativeConsent } from "@/lib/native-auth";
 import { escapeNativeHtml as html, nativeBody, nativeBrowserSession, nativeFailure, nativeHeaders, nativeHtml } from "@/lib/native-auth-http";
 import { resolveAuthRuntime } from "@/lib/auth-runtime";
 export const runtime = "nodejs";
@@ -15,7 +15,11 @@ export async function GET(request: Request) {
     const user = await nativeBrowserSession(request);
     if (!user) return new Response(null, { status: 303, headers: { ...nativeHeaders, Location: `/native/sign-in?${query}` } });
     const consent = nativeConsent(input, user.id, resolveAuthRuntime().sessionSecret!, Date.now() + 300_000);
-    return nativeHtml(`<h1>Connect ZTerminal for Windows</h1><p>Continue as ${html(user.name)}?</p><p>This connects your account identity to this Windows app. It does not upload workspaces, datasets or studies, or connect a market-data provider.</p><form method="post"><input type="hidden" name="consent" value="${html(consent)}"><button name="decision" value="approve">Connect this device</button><button name="decision" value="deny">Cancel</button></form><p><a href="/api/native/auth/devices">Manage connected Windows devices</a></p>`);
+    const appName = nativeClientDisplayName(input.client_id);
+    const disclosure = input.client_id === NATIVE_LINUX_CLIENT
+      ? "This connects your account identity and named cloud workspace synchronization to this Linux app. It does not upload local datasets or connect a market-data provider."
+      : "This connects your account identity to this Windows app. It does not upload workspaces, datasets or studies, or connect a market-data provider.";
+    return nativeHtml(`<h1>Connect ${html(appName)}</h1><p>Continue as ${html(user.name)}?</p><p>${html(disclosure)}</p><form method="post"><input type="hidden" name="consent" value="${html(consent)}"><button name="decision" value="approve">Connect this device</button><button name="decision" value="deny">Cancel</button></form><p><a href="/api/native/auth/devices">Manage connected desktop devices</a></p>`);
   } catch { return nativeFailure(503); }
 }
 export async function POST(request: Request) {

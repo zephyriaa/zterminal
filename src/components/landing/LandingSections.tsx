@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { EXAMPLES } from "@/lib/local-research/examples";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 import { ProductFigure } from "./ProductFigure";
 import { captures } from "./landing-content";
 import styles from "./landing.module.css";
@@ -55,7 +56,11 @@ export function EcosystemSection() {
         </div>
         <div className={styles.platforms}>
           <div className={styles.platform}><span className={styles.platformIcon} aria-hidden="true">◎</span><div><h3>ZTerminal Web</h3><p>Open the research workspace in your browser.</p><Link href="/workspaces" className={styles.textLink}>Open ZTerminal<span aria-hidden="true">↗</span></Link></div><span className={styles.platformStatus}>Available</span></div>
-          <div className={styles.platform}><svg className={styles.platformIcon} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 11 4.4v7H3Zm10-1.4L21 3v8.4h-8ZM3 13h8v7L3 18.8Zm10 0h8v8.5L13 20.4Z" /></svg><div><h3>ZTerminal Windows</h3><p>A native workstation in development.</p><Link href="/download" className={styles.textLink}>View release status<span aria-hidden="true">↗</span></Link></div><span className={styles.platformStatus}>In development</span></div>
+          {IS_DESKTOP_EXPORT ? (
+            <div className={styles.platform}><span className={styles.platformIcon} aria-hidden="true">⌘</span><div><h3>ZTerminal Linux</h3><p>Native desktop workstation running locally.</p><Link href="/workspaces" className={styles.textLink}>Open workspaces<span aria-hidden="true">↗</span></Link></div><span className={styles.platformStatus}>Native</span></div>
+          ) : (
+            <div className={styles.platform}><svg className={styles.platformIcon} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 11 4.4v7H3Zm10-1.4L21 3v8.4h-8ZM3 13h8v7L3 18.8Zm10 0h8v8.5L13 20.4Z" /></svg><div><h3>ZTerminal Windows</h3><p>A native workstation in development.</p><Link href="/download" className={styles.textLink}>View release status<span aria-hidden="true">↗</span></Link></div><span className={styles.platformStatus}>In development</span></div>
+          )}
         </div>
       </div>
     </section>

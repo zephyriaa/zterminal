@@ -28,6 +28,7 @@ import { VolumeProfilePrimitive } from "@/lib/chart/overlays/volume-profile-prim
 import type { DrawingTool, MagnetMode } from "@/lib/chart/drawings/contracts";
 import { isDrawingVisible } from "@/lib/chart/drawings/geometry";
 import { DrawingPrimitive } from "@/lib/chart/drawings/primitive";
+import { isTauriRuntime, saveBinaryExportFile } from "@/lib/desktop/runtime";
 import { DrawingInteractionLayer } from "./drawing-interaction-layer";
 import type { IndicatorInstance } from "@/lib/indicator-library";
 import { createStudy, migrateStudy } from "@/lib/indicator-library";
@@ -532,13 +533,28 @@ function applyZTerminalWatermark(
         );
         if (customEvent.detail.mode === "download") {
           const dataUrl = canvas.toDataURL("image/png");
-          const a = document.createElement("a");
-          a.href = dataUrl;
-          a.download = `zterminal-${captured.provider}-${captured.symbol}-${captured.timeframe}-${new Date().toISOString().slice(0, 10)}.png`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          customEvent.detail.onComplete?.(true, "Chart downloaded as PNG");
+          const filename = `zterminal-${captured.provider}-${captured.symbol}-${captured.timeframe}-${new Date().toISOString().slice(0, 10)}.png`;
+          if (isTauriRuntime()) {
+            void saveBinaryExportFile(filename, dataUrl)
+              .then((saved) => {
+                if (saved === true) {
+                  customEvent.detail.onComplete?.(true, "Chart downloaded as PNG");
+                } else {
+                  customEvent.detail.onComplete?.(false, "Chart export cancelled");
+                }
+              })
+              .catch((err: any) => {
+                customEvent.detail.onComplete?.(false, err?.message || "Failed to save chart PNG");
+              });
+          } else {
+            const a = document.createElement("a");
+            a.href = dataUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            customEvent.detail.onComplete?.(true, "Chart downloaded as PNG");
+          }
         } else if (customEvent.detail.mode === "copy") {
           canvas.toBlob(async (blob) => {
             if (!blob) {

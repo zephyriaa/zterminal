@@ -16,6 +16,7 @@ function freezeSnapshot<T>(value: T): T {
 export class OrderFlowSession {
   private ring: TradeEvent[] = [];
   private bySequence = new Map<number, TradeEvent>();
+  private byEventId = new Map<string, TradeEvent>();
   private head = 0;
   private count = 0;
   private revision = 0;
@@ -59,18 +60,37 @@ export class OrderFlowSession {
   pushTrade(trade: TradeEvent) {
     this.assertIdentity(trade); validateObservedTrades([trade]);
     if (!Number.isSafeInteger(trade.sequence) || trade.sequence < 0) throw new Error("Invalid trade sequence");
+    const sameIdentity = (a: TradeEvent, b: TradeEvent) =>
+      a.timestamp === b.timestamp &&
+      a.price === b.price &&
+      a.quantity === b.quantity &&
+      a.side === b.side &&
+      a.quantityUnit === b.quantityUnit &&
+      a.contractMultiplier === b.contractMultiplier;
+    if (trade.eventId) {
+      const existingById = this.byEventId.get(trade.eventId);
+      if (existingById) {
+        if (!sameIdentity(existingById, trade)) throw new Error("Conflicting trade identity");
+        return;
+      }
+    }
     if (trade.sequence <= this.lastSequence) {
       const previous = this.bySequence.get(trade.sequence);
-      if (previous && (previous.timestamp !== trade.timestamp || previous.price !== trade.price || previous.quantity !== trade.quantity || previous.side !== trade.side || previous.quantityUnit !== trade.quantityUnit || previous.contractMultiplier !== trade.contractMultiplier)) throw new Error("Conflicting trade identity");
+      if (previous && !sameIdentity(previous, trade)) throw new Error("Conflicting trade identity");
       return;
     }
     this.lastSequence = trade.sequence;
     const observed = { ...trade, conditions: trade.conditions ? [...trade.conditions] : undefined };
     if (observed.conditions) Object.freeze(observed.conditions);
     Object.freeze(observed);
-    if (this.count === 2000) this.bySequence.delete(this.ring[this.head].sequence);
-    else this.count++;
-    this.ring[this.head] = observed; this.bySequence.set(observed.sequence, observed);
+    if (this.count === 2000) {
+      const evicted = this.ring[this.head];
+      this.bySequence.delete(evicted.sequence);
+      if (evicted.eventId) this.byEventId.delete(evicted.eventId);
+    } else this.count++;
+    this.ring[this.head] = observed;
+    this.bySequence.set(observed.sequence, observed);
+    if (observed.eventId) this.byEventId.set(observed.eventId, observed);
     this.head = (this.head + 1) % 2000; this.tradesDirty = true;
     // Live adapters allow up to five seconds of device clock skew. Keep the
     // observed window on the accepted source time without rewriting events.
@@ -90,7 +110,7 @@ export class OrderFlowSession {
 
   clearTrades() {
     if (!this.count) return;
-    this.ring = []; this.bySequence.clear(); this.head = 0; this.count = 0; this.tradesDirty = true; this.invalidate();
+    this.ring = []; this.bySequence.clear(); this.byEventId.clear(); this.head = 0; this.count = 0; this.tradesDirty = true; this.invalidate();
   }
 
   clearDepth() {

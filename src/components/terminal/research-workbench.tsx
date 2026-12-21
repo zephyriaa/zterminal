@@ -7,6 +7,7 @@ import { recoverResearchDrafts, useResearch } from "@/stores/research";
 import { EXAMPLES } from "@/lib/local-research/examples";
 import { ResearchSettings } from "./research-settings";
 import { getDraftStorageStatus } from "@/lib/local-research/drafts";
+import { IS_DESKTOP_EXPORT, isTauriRuntime, saveExportFile } from "@/lib/desktop/runtime";
 type LinuxHelperRelease = { available: boolean; version?: string; format?: string; sha256?: string; bytes?: number };
 type HelperRelease = { available: boolean; version?: string; reason?: string; format?: "portable-zip" | "installer"; sha256?: string; bytes?: number; failed?: boolean; linux?: LinuxHelperRelease };
 
@@ -19,7 +20,14 @@ function HelperConnectionPanel({ pairCode, setPairCode }: { pairCode: string; se
   const code = pairCode.trim();
   const connected = state.connection === "connected";
 
+  const [desktopApp, setDesktopApp] = useState(IS_DESKTOP_EXPORT);
+
   useEffect(() => {
+    if (isTauriRuntime()) setDesktopApp(true);
+  }, []);
+
+  useEffect(() => {
+    if (IS_DESKTOP_EXPORT || isTauriRuntime()) return;
     let active = true;
     setRelease(null);
     void fetch("/api/releases/helper", { cache: "no-store", signal: AbortSignal.timeout(10000) })
@@ -49,17 +57,17 @@ function HelperConnectionPanel({ pairCode, setPairCode }: { pairCode: string; se
           : state.connection === "unavailable"
             ? { label: "ZTerminal Helper could not be reached", detail: "Open the Helper and try again.", icon: CircleAlert, tone: "error" }
           : state.connection === "incompatible"
-            ? { label: "ZTerminal Helper update required", detail: "Install a compatible Windows Helper, then reconnect.", icon: CircleAlert, tone: "error" }
+            ? { label: "ZTerminal Helper update required", detail: "Install or update to a compatible ZTerminal Helper, then reconnect.", icon: CircleAlert, tone: "error" }
             : { label: "ZTerminal Helper not connected", detail: "Local backtesting is unavailable until the Helper is connected.", icon: CircleAlert, tone: "idle" };
   const StatusIcon = status.icon;
   return <section className="zt-helper-connection" aria-labelledby="helper-connection-title">
     <div className="zt-helper-connection-header"><div><p className="zt-helper-eyebrow">LOCAL BACKTESTING</p><h2 id="helper-connection-title">{connected ? "ZTerminal Helper" : "ZTerminal Helper required"}</h2></div><div className={`zt-helper-status is-${status.tone}`} role="status" aria-live="polite"><StatusIcon size={13} aria-hidden="true" className={connecting ? "zt-helper-spin" : ""} />{status.label}</div></div>
     <p className="zt-helper-description">{connected ? "This browser session can run Python backtests on your computer." : "The Helper runs ZTerminal's local Python backtesting engine and connects it securely to this browser session."}</p>
     {connected && state.helperVersion && <p className="zt-helper-version">Helper v{state.helperVersion}</p>}
-    {!connected && <><div className="zt-helper-download-row">{release?.available ? <a className="zt-helper-download" href="/download/helper" onClick={() => setDownloadStarted(true)}><Download size={13} aria-hidden="true" />Download Helper {release.format === "portable-zip" ? "ZIP (Windows)" : "for Windows"}</a> : <button type="button" className="zt-helper-download" disabled><Download size={13} aria-hidden="true" />{release === null ? "Checking Helper release…" : "Windows download unavailable"}</button>}<a className="zt-helper-download" href="/download/helper?platform=linux" onClick={() => setDownloadStarted(true)}><Download size={13} aria-hidden="true" />Download for Linux</a><a className="zt-helper-learn" href="/docs/python-research">Learn more</a><Link className="zt-helper-learn" href="/research/example" target="_blank" rel="noopener noreferrer">Explore an example report</Link></div>
-      <p className="zt-helper-followup" role="status">{release === null ? "Loading release details…" : release.failed ? "Could not load Windows release metadata. Linux download and connection controls remain available." : !release.available ? release.reason === "HELPER_RELEASE_INCOMPATIBLE" ? "The configured Windows package does not advertise this workbench's required research capabilities. You can still use the Linux build or connect an already installed compatible Helper." : "No verified Windows Helper download is available. You can use the Linux build or connect an already installed compatible Helper." : release.format === "portable-zip" ? "Windows: Extract all → Open ZTerminalResearchHelper.exe. Linux: Extract → run ./install.sh → Open ZTerminal Research Helper." : "Download → Install / Open → Copy Code → Connect."}{downloadStarted && " Download requested; keep the complete package together."}</p>
-      {release?.available && <details className="zt-helper-followup"><summary>Unsigned preview · v{release.version} · Windows ({release.bytes ? Math.ceil(release.bytes / 1048576) + " MB" : "x64"}) / Linux (tar.gz)</summary><p>Windows: No system Python or administrator rights required. Linux: Requires Python 3.12 (installs dependencies via uv or venv via ./install.sh).</p><p className="break-all">Windows SHA-256: {release.sha256}</p>{release.linux?.sha256 && <p className="break-all">Linux SHA-256: {release.linux.sha256}</p>}</details>}
-      {release?.available === false && <button type="button" className="zt-helper-retry" onClick={() => setReleaseAttempt(value => value + 1)}>Retry download check</button>}
+    {!connected && <><div className="zt-helper-download-row">{!desktopApp && (release?.available ? <a className="zt-helper-download" href="/download/helper" onClick={() => setDownloadStarted(true)}><Download size={13} aria-hidden="true" />Download Helper {release.format === "portable-zip" ? "ZIP (Windows)" : "for Windows"}</a> : <button type="button" className="zt-helper-download" disabled><Download size={13} aria-hidden="true" />{release === null ? "Checking Helper release…" : "Windows download unavailable"}</button>)}{!desktopApp && <a className="zt-helper-download" href="/download/helper?platform=linux" onClick={() => setDownloadStarted(true)}><Download size={13} aria-hidden="true" />Download for Linux</a>}<Link className="zt-helper-learn" href="/docs/python-research">Learn more</Link><Link className="zt-helper-learn" href="/research/example" target={desktopApp ? undefined : "_blank"} rel={desktopApp ? undefined : "noopener noreferrer"}>Explore an example report</Link></div>
+      <p className="zt-helper-followup" role="status">{desktopApp ? "ZTerminal Desktop automatically launches and pairs the local Python Helper on 127.0.0.1:47321." : release === null ? "Loading release details…" : release.failed ? "Could not load Windows release metadata. Linux download and connection controls remain available." : !release.available ? release.reason === "HELPER_RELEASE_INCOMPATIBLE" ? "The configured Windows package does not advertise this workbench's required research capabilities. You can still use the Linux build or connect an already installed compatible Helper." : "No verified Windows Helper download is available. You can use the Linux build or connect an already installed compatible Helper." : release.format === "portable-zip" ? "Windows: Extract all → Open ZTerminalResearchHelper.exe. Linux: Extract → run ./install.sh → Open ZTerminal Research Helper." : "Download → Install / Open → Copy Code → Connect."}{downloadStarted && " Download requested; keep the complete package together."}</p>
+      {!desktopApp && release?.available && <details className="zt-helper-followup"><summary>Unsigned preview · v{release.version} · Windows ({release.bytes ? Math.ceil(release.bytes / 1048576) + " MB" : "x64"}) / Linux (tar.gz)</summary><p>Windows: No system Python or administrator rights required. Linux: Requires Python 3.12 (installs dependencies via uv or venv via ./install.sh).</p><p className="break-all">Windows SHA-256: {release.sha256}</p>{release.linux?.sha256 && <p className="break-all">Linux SHA-256: {release.linux.sha256}</p>}</details>}
+      {!desktopApp && release?.available === false && <button type="button" className="zt-helper-retry" onClick={() => setReleaseAttempt(value => value + 1)}>Retry download check</button>}
       <form className="zt-helper-connect-form" onSubmit={connect}><label htmlFor="helper-connection-code">Connection code<span>Open ZTerminal Helper on your computer and paste its eight-digit code below.</span></label><div><input id="helper-connection-code" aria-describedby="helper-connection-help helper-connection-error" placeholder="0000 0000" value={pairCode} inputMode="numeric" autoComplete="one-time-code" maxLength={9} onChange={event => setPairCode(event.target.value.replace(/\D/g, "").slice(0, 8))} disabled={connecting} /><button type="submit" disabled={!/^\d{8}$/.test(code) || connecting}>{connecting ? "Connecting…" : "Connect Helper"}</button></div><p id="helper-connection-help" className="sr-only">Connection codes are used only to pair this browser session with your local ZTerminal Helper.</p></form>
       <button type="button" className="zt-helper-retry" onClick={() => void state.connect()} disabled={connecting}>{connecting ? "Checking connection…" : "Retry connection"}</button></>}
     <p className="zt-helper-status-detail">{status.detail}</p>{!connected && state.error && <p id="helper-connection-error" className="zt-helper-error" role="alert">{state.error}</p>}
@@ -95,13 +103,21 @@ export function ResearchWorkbench() {
   useEffect(() => { if (!draftsReady) return; const timer = setTimeout(() => void useResearch.getState().verifyInstrument(), 500); return () => clearTimeout(timer); }, [draftsReady, state.config.provider, state.config.symbol, state.connection]);
   useEffect(() => { if (!draftsReady || state.connection !== "connected" || !state.helperFeatures.includes("script_inspection_v1")) return; const timer = setTimeout(() => void useResearch.getState().inspectScript(), 450); return () => clearTimeout(timer); }, [draftsReady, state.connection, state.helperFeatures, script?.source, state.params]);
   const exportSource = () => {
-    const url = URL.createObjectURL(new Blob([script.source], { type: "text/x-python" }));
-    const link = document.createElement("a"); link.href = url; link.download = `${script.name.replace(/[^a-z0-9_-]/gi, "_")}.py`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const filename = `${script.name.replace(/[^a-z0-9_-]/gi, "_")}.py`;
+    void saveExportFile(filename, script.source).then(saved => {
+      if (saved !== null) return;
+      const url = URL.createObjectURL(new Blob([script.source], { type: "text/x-python" }));
+      const link = document.createElement("a"); link.href = url; link.download = filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }).catch(error => useResearch.setState({ error: error instanceof Error ? error.message : String(error) }));
   };
   const exportDrafts = () => {
     const { drafts, activeId, config, params, minimap } = useResearch.getState();
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, state: { drafts, activeId, config, params, minimap } }, null, 2)], { type: "application/json" }));
-    const link = document.createElement("a"); link.href = url; link.download = "zterminal-draft-recovery.json"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const serialized = JSON.stringify({ version: 1, state: { drafts, activeId, config, params, minimap } }, null, 2);
+    void saveExportFile("zterminal-draft-recovery.json", serialized).then(saved => {
+      if (saved !== null) return;
+      const url = URL.createObjectURL(new Blob([serialized], { type: "application/json" }));
+      const link = document.createElement("a"); link.href = url; link.download = "zterminal-draft-recovery.json"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }).catch(error => useResearch.setState({ error: error instanceof Error ? error.message : String(error) }));
   };
   if (!draftsReady) return <p role="status">Recovering local research drafts…</p>;
   return <div className="zt-research-workbench">

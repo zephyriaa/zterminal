@@ -1,4 +1,7 @@
 import { legacyWorkspace, summarize, workspaceSnapshotSchema, type WorkspaceRecord, type WorkspaceSnapshot, type WorkspaceSummary } from "./model";
+import { desktopMirrorDelete, desktopMirrorList, desktopMirrorWrite, isTauriRuntime } from "../desktop/runtime";
+
+let mirrorHydration: Promise<void> | null = null;
 
 let database: Promise<IDBDatabase> | null = null;
 function open() {
@@ -26,9 +29,65 @@ async function read<T>(store: string, key?: string): Promise<T> {
     tx.onabort = () => reject(tx.error ?? new Error("Workspace read interrupted"));
   });
 }
-export const getWorkspace = (id: string) => read<WorkspaceRecord | undefined>("records", id);
+export function hydrateFromDesktopMirror(): Promise<void> {
+  if (!isTauriRuntime()) return Promise.resolve();
+  return mirrorHydration ??= (async () => {
+    try {
+      const [mirrored, db] = await Promise.all([desktopMirrorList(), open()]);
+      if (!mirrored) return;
+      const existing = await read<WorkspaceRecord[]>("records");
+      const byId = new Map(existing.map(record => [record.snapshot.id, record]));
+      const toRestore: WorkspaceRecord[] = [];
+      for (const candidate of mirrored) {
+        const parsed = workspaceSnapshotSchema.safeParse(candidate?.snapshot);
+        if (!parsed.success) continue;
+        const normalized: WorkspaceRecord = { ...candidate, snapshot: parsed.data };
+        const current = byId.get(parsed.data.id);
+        if (
+          !current ||
+          normalized.snapshot.revision > current.snapshot.revision ||
+          (normalized.snapshot.revision === current.snapshot.revision && normalized.updatedAt > current.updatedAt)
+        ) {
+          toRestore.push(normalized);
+          byId.set(parsed.data.id, normalized);
+        }
+      }
+      if (toRestore.length) {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(["records", "summaries"], "readwrite");
+          const records = tx.objectStore("records");
+          const summaries = tx.objectStore("summaries");
+          for (const record of toRestore) {
+            records.put(record);
+            summaries.put(summarize(record));
+          }
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error ?? new Error("Mirror hydration interrupted"));
+        });
+      }
+      const mirroredById = new Map(mirrored.map(record => [record.snapshot.id, record]));
+      for (const record of existing) {
+        const currentMirrored = mirroredById.get(record.snapshot.id);
+        if (!currentMirrored || record.snapshot.revision > currentMirrored.snapshot.revision) {
+          await desktopMirrorWrite(record).catch(() => {});
+        }
+      }
+    } catch (error) {
+      console.warn("Desktop workspace SQLite mirror hydration skipped:", error);
+    }
+  })();
+}
+
+export const getWorkspace = async (id: string) => {
+  await hydrateFromDesktopMirror();
+  return read<WorkspaceRecord | undefined>("records", id);
+};
 export const getMigrationBackup = () => read<Record<string, string> | undefined>("meta", "legacy-backup");
-export const listLocalWorkspaces = async (ownerId: string | null) => (await read<WorkspaceSummary[]>("summaries")).filter(item => item.ownerId === null || item.ownerId === ownerId);
+export const listLocalWorkspaces = async (ownerId: string | null) => {
+  await hydrateFromDesktopMirror();
+  return (await read<WorkspaceSummary[]>("summaries")).filter(item => item.ownerId === null || item.ownerId === ownerId);
+};
 
 /** One transaction per workspace; editing another tab cannot replace the catalog or another record. */
 export async function updateWorkspace(id: string, update: (current: WorkspaceRecord | undefined) => WorkspaceRecord | null) {
@@ -51,6 +110,14 @@ export async function updateWorkspace(id: string, update: (current: WorkspaceRec
     tx.onerror = () => reject(failure ?? tx.error);
     tx.onabort = () => reject(failure ?? tx.error ?? new Error("Workspace save interrupted"));
   });
+  if (isTauriRuntime()) {
+    try {
+      if (result) await desktopMirrorWrite(result);
+      else await desktopMirrorDelete(id);
+    } catch (error) {
+      console.warn("Failed to mirror workspace update to SQLite:", error);
+    }
+  }
   announceWorkspaceChange(id);
   return result;
 }

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 import styles from "./public-shared.module.css";
 
 export function PublicFooter() {
@@ -10,10 +11,11 @@ export function PublicFooter() {
           <div className={styles.brand}>
             <span className={styles.brandMarkFrame}>
               <Image
-                src="/brand/zterminal-mark-kit-v1.png"
+                src="/brand/app-icon.svg"
                 alt="ZTerminal brand mark"
                 width={80}
                 height={80}
+                unoptimized
                 className={styles.brandMarkImage}
               />
             </span>
@@ -41,8 +43,13 @@ export function PublicFooter() {
                 <Link href="/research">Research loop</Link>
               </li>
               <li>
-                <Link href="/download">Windows workstation</Link>
+                <Link href="/research/example">Example report</Link>
               </li>
+              {!IS_DESKTOP_EXPORT && (
+                <li>
+                  <Link href="/download">Windows workstation</Link>
+                </li>
+              )}
               <li>
                 <Link href="/workspaces">Open Web Terminal ↗</Link>
               </li>
@@ -56,11 +63,16 @@ export function PublicFooter() {
                 <Link href="/docs">Docs overview</Link>
               </li>
               <li>
-                <Link href="/docs/windows/install">Windows installation</Link>
+                <Link href="/docs/backtesting">Backtesting &amp; AI guide</Link>
               </li>
               <li>
                 <Link href="/docs/python-research">Python Research API</Link>
               </li>
+              {!IS_DESKTOP_EXPORT && (
+                <li>
+                  <Link href="/docs/windows/install">Windows installation</Link>
+                </li>
+              )}
               <li>
                 <Link href="/docs/zscript">ZScript migration</Link>
               </li>
@@ -79,9 +91,11 @@ export function PublicFooter() {
               <li>
                 <Link href="/research#boundary-heading">Local compute boundary</Link>
               </li>
-              <li>
-                <Link href="/download#security-title">SHA-256 verification</Link>
-              </li>
+              {!IS_DESKTOP_EXPORT && (
+                <li>
+                  <Link href="/download#security-title">SHA-256 verification</Link>
+                </li>
+              )}
             </ul>
           </div>
 

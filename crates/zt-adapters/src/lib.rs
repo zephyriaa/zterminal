@@ -5,6 +5,8 @@
 //! The native host owns the eventual transport and must only pass received bytes
 //! into an explicitly selected adapter.
 
+use std::collections::{HashSet, VecDeque};
+
 use serde::Deserialize;
 use zt_core::{
     encode_local_bar_segment, CompletedBar, EngineEvent, LocalDataEngine,
@@ -20,8 +22,12 @@ pub enum PublicProvider {
     BinanceSpot,
     /// Gate public streams; decoder work remains separate and opt-in.
     GateSpot,
-    /// Gate public futures streams; decoder work remains separate and opt-in.
+    /// Gate public futures streams (`futures.trades`).
     GateFutures,
+    /// Bybit v5 linear perpetual streams (`publicTrade.*`).
+    BybitLinear,
+    /// OKX v5 linear perpetual swap streams (`trades`).
+    OkxSwap,
 }
 
 /// Explicit local connection state, never inferred from missing traffic.
@@ -240,6 +246,367 @@ fn decimal_to_units(value: &str, scale: i64) -> Result<i64, AdapterError> {
         .checked_mul(scale)
         .and_then(|value| value.checked_add(padded_fraction))
         .ok_or(AdapterError::NonRepresentableDecimal)
+}
+
+fn signed_decimal_to_units(
+    value: &str,
+    scale: i64,
+) -> Result<(i64, AggressorSide), AdapterError> {
+    let trimmed = value.trim();
+    if let Some(unsigned) = trimmed.strip_prefix('-') {
+        let qty = decimal_to_units(unsigned, scale)?;
+        return Ok((qty, AggressorSide::Sell));
+    }
+    let unsigned = trimmed.strip_prefix('+').unwrap_or(trimmed);
+    let qty = decimal_to_units(unsigned, scale)?;
+    Ok((qty, AggressorSide::Buy))
+}
+
+fn json_decimal_string(value: &serde_json::Value) -> Result<String, AdapterError> {
+    match value {
+        serde_json::Value::String(s) => Ok(s.trim().to_owned()),
+        serde_json::Value::Number(n) => Ok(n.to_string()),
+        _ => Err(AdapterError::InvalidFrame),
+    }
+}
+
+fn json_u64(value: &serde_json::Value) -> Result<u64, AdapterError> {
+    match value {
+        serde_json::Value::Number(n) => n.as_u64().ok_or(AdapterError::InvalidFrame),
+        serde_json::Value::String(s) => s.trim().parse::<u64>().map_err(|_| AdapterError::InvalidFrame),
+        _ => Err(AdapterError::InvalidFrame),
+    }
+}
+
+fn validate_subscription_scales(subscription: PublicTradeSubscription) -> Result<(), AdapterError> {
+    if decimal_places(subscription.price_scale).is_none()
+        || decimal_places(subscription.quantity_scale).is_none()
+    {
+        return Err(AdapterError::InvalidScale);
+    }
+    Ok(())
+}
+
+/// Stateful local decoder for Gate.io USDT perpetual `futures.trades` frames.
+#[derive(Clone, Debug)]
+pub struct GateFuturesTradeAdapter {
+    subscription: PublicTradeSubscription,
+    last_trade_id: Option<u64>,
+}
+
+impl GateFuturesTradeAdapter {
+    /// Creates a credential-free public Gate futures adapter without opening a socket.
+    pub fn new(subscription: PublicTradeSubscription) -> Result<Self, AdapterError> {
+        if subscription.provider != PublicProvider::GateFutures {
+            return Err(AdapterError::UnsupportedProvider);
+        }
+        validate_subscription_scales(subscription)?;
+        Ok(Self {
+            subscription,
+            last_trade_id: None,
+        })
+    }
+
+    /// Decodes a Gate.io `futures.trades` WebSocket frame into normalized adapter events.
+    pub fn decode(&mut self, frame: &[u8]) -> Result<Vec<AdapterEvent>, AdapterError> {
+        let envelope: GateTradesEnvelope =
+            serde_json::from_slice(frame).map_err(|_| AdapterError::InvalidFrame)?;
+        if envelope.channel != "futures.trades" {
+            return Err(AdapterError::InvalidFrame);
+        }
+        let mut events = Vec::with_capacity(envelope.result.len());
+        for raw in envelope.result {
+            if !raw
+                .contract
+                .eq_ignore_ascii_case(self.subscription.provider_symbol)
+            {
+                return Err(AdapterError::InvalidFrame);
+            }
+            let price_str = json_decimal_string(&raw.price)?;
+            let size_str = json_decimal_string(&raw.size)?;
+            let price_ticks = decimal_to_units(&price_str, self.subscription.price_scale)?;
+            let (quantity_units, side) =
+                signed_decimal_to_units(&size_str, self.subscription.quantity_scale)?;
+            if price_ticks <= 0 || quantity_units <= 0 {
+                return Err(AdapterError::InvalidFrame);
+            }
+            let ts_ms = match (raw.create_time_ms, raw.create_time) {
+                (Some(ms), _) => ms,
+                (None, Some(secs)) => secs.checked_mul(1_000).ok_or(AdapterError::InvalidFrame)?,
+                (None, None) => return Err(AdapterError::InvalidFrame),
+            };
+            let ts_ns = ts_ms.saturating_mul(1_000_000);
+            if let Some(previous) = self.last_trade_id {
+                let expected = previous.saturating_add(1);
+                if raw.id != expected {
+                    self.last_trade_id = Some(raw.id);
+                    events.push(AdapterEvent::Gap {
+                        expected,
+                        observed: raw.id,
+                    });
+                    continue;
+                }
+            }
+            self.last_trade_id = Some(raw.id);
+            events.push(AdapterEvent::Trade(TradeEvent {
+                header: EventHeader::new(
+                    self.subscription.stream_id,
+                    raw.id,
+                    ts_ns,
+                    Provider::GateIo,
+                    Environment::Live,
+                    DataStatus::Live,
+                ),
+                symbol_id: self.subscription.symbol_id,
+                timestamp_ns: ts_ns,
+                price_ticks,
+                quantity: quantity_units,
+                aggressor_side: side,
+            }));
+        }
+        Ok(events)
+    }
+}
+
+#[derive(Deserialize)]
+struct GateTradesEnvelope {
+    channel: String,
+    result: Vec<GateTradeItem>,
+}
+
+#[derive(Deserialize)]
+struct GateTradeItem {
+    contract: String,
+    id: u64,
+    create_time_ms: Option<u64>,
+    create_time: Option<u64>,
+    price: serde_json::Value,
+    size: serde_json::Value,
+}
+
+/// Stateful local decoder for Bybit v5 linear `publicTrade.*` frames.
+#[derive(Clone, Debug)]
+pub struct BybitLinearTradeAdapter {
+    subscription: PublicTradeSubscription,
+    next_sequence: u64,
+    seen_ids: HashSet<String>,
+    seen_order: VecDeque<String>,
+}
+
+impl BybitLinearTradeAdapter {
+    const MAX_DEDUP_IDS: usize = 4_096;
+
+    /// Creates a credential-free Bybit linear trade adapter without opening a socket.
+    pub fn new(subscription: PublicTradeSubscription) -> Result<Self, AdapterError> {
+        if subscription.provider != PublicProvider::BybitLinear {
+            return Err(AdapterError::UnsupportedProvider);
+        }
+        validate_subscription_scales(subscription)?;
+        Ok(Self {
+            subscription,
+            next_sequence: 0,
+            seen_ids: HashSet::new(),
+            seen_order: VecDeque::new(),
+        })
+    }
+
+    /// Decodes a Bybit `publicTrade.*` WebSocket message, deduplicating UUID fill IDs
+    /// and assigning strictly monotonic delivery sequences across multi-fill sweeps.
+    pub fn decode(&mut self, frame: &[u8]) -> Result<Vec<AdapterEvent>, AdapterError> {
+        let envelope: BybitTradesEnvelope =
+            serde_json::from_slice(frame).map_err(|_| AdapterError::InvalidFrame)?;
+        if !envelope.topic.starts_with("publicTrade.") {
+            return Err(AdapterError::InvalidFrame);
+        }
+        let mut events = Vec::with_capacity(envelope.data.len());
+        for raw in envelope.data {
+            if raw.symbol.is_empty()
+                || !raw
+                    .symbol
+                    .eq_ignore_ascii_case(self.subscription.provider_symbol)
+                || raw.trade_id.is_empty()
+                || raw.trade_id.len() > 128
+            {
+                return Err(AdapterError::InvalidFrame);
+            }
+            let side = match raw.side.as_str() {
+                "Buy" | "buy" => AggressorSide::Buy,
+                "Sell" | "sell" => AggressorSide::Sell,
+                _ => return Err(AdapterError::InvalidFrame),
+            };
+            let price_ticks = decimal_to_units(&raw.price, self.subscription.price_scale)?;
+            let quantity_units = decimal_to_units(&raw.volume, self.subscription.quantity_scale)?;
+            if price_ticks <= 0 || quantity_units <= 0 {
+                return Err(AdapterError::InvalidFrame);
+            }
+            if self.seen_ids.contains(&raw.trade_id) {
+                continue;
+            }
+            if self.seen_order.len() >= Self::MAX_DEDUP_IDS {
+                if let Some(evicted) = self.seen_order.pop_front() {
+                    self.seen_ids.remove(&evicted);
+                }
+            }
+            self.seen_ids.insert(raw.trade_id.clone());
+            self.seen_order.push_back(raw.trade_id);
+
+            self.next_sequence = self.next_sequence.saturating_add(1);
+            let ts_ns = raw.trade_time_ms.saturating_mul(1_000_000);
+            events.push(AdapterEvent::Trade(TradeEvent {
+                header: EventHeader::new(
+                    self.subscription.stream_id,
+                    self.next_sequence,
+                    ts_ns,
+                    Provider::Bybit,
+                    Environment::Live,
+                    DataStatus::Live,
+                ),
+                symbol_id: self.subscription.symbol_id,
+                timestamp_ns: ts_ns,
+                price_ticks,
+                quantity: quantity_units,
+                aggressor_side: side,
+            }));
+        }
+        Ok(events)
+    }
+}
+
+#[derive(Deserialize)]
+struct BybitTradesEnvelope {
+    topic: String,
+    data: Vec<BybitTradeItem>,
+}
+
+#[derive(Deserialize)]
+struct BybitTradeItem {
+    #[serde(rename = "s")]
+    symbol: String,
+    #[serde(rename = "i")]
+    trade_id: String,
+    #[serde(rename = "T")]
+    trade_time_ms: u64,
+    #[serde(rename = "p")]
+    price: String,
+    #[serde(rename = "v")]
+    volume: String,
+    #[serde(rename = "S")]
+    side: String,
+}
+
+/// Stateful local decoder for OKX v5 linear perpetual `trades` frames.
+#[derive(Clone, Debug)]
+pub struct OkxSwapTradeAdapter {
+    subscription: PublicTradeSubscription,
+    last_trade_id: Option<u64>,
+}
+
+impl OkxSwapTradeAdapter {
+    /// Creates a credential-free OKX linear swap adapter without opening a socket.
+    pub fn new(subscription: PublicTradeSubscription) -> Result<Self, AdapterError> {
+        if subscription.provider != PublicProvider::OkxSwap {
+            return Err(AdapterError::UnsupportedProvider);
+        }
+        validate_subscription_scales(subscription)?;
+        Ok(Self {
+            subscription,
+            last_trade_id: None,
+        })
+    }
+
+    /// Decodes an OKX `trades` WebSocket frame into normalized adapter events.
+    pub fn decode(&mut self, frame: &[u8]) -> Result<Vec<AdapterEvent>, AdapterError> {
+        let envelope: OkxTradesEnvelope =
+            serde_json::from_slice(frame).map_err(|_| AdapterError::InvalidFrame)?;
+        if envelope.arg.channel != "trades"
+            || !envelope
+                .arg
+                .inst_id
+                .eq_ignore_ascii_case(self.subscription.provider_symbol)
+            || !envelope
+                .arg
+                .inst_id
+                .to_ascii_uppercase()
+                .ends_with("-USDT-SWAP")
+        {
+            return Err(AdapterError::InvalidFrame);
+        }
+        let mut events = Vec::with_capacity(envelope.data.len());
+        for raw in envelope.data {
+            if !raw
+                .inst_id
+                .eq_ignore_ascii_case(self.subscription.provider_symbol)
+            {
+                return Err(AdapterError::InvalidFrame);
+            }
+            let trade_id = json_u64(&raw.trade_id)?;
+            let ts_ms = json_u64(&raw.ts)?;
+            let price_ticks = decimal_to_units(&raw.px, self.subscription.price_scale)?;
+            let quantity_units = decimal_to_units(&raw.sz, self.subscription.quantity_scale)?;
+            if price_ticks <= 0 || quantity_units <= 0 {
+                return Err(AdapterError::InvalidFrame);
+            }
+            let side = match raw.side.as_str() {
+                "buy" => AggressorSide::Buy,
+                "sell" => AggressorSide::Sell,
+                _ => return Err(AdapterError::InvalidFrame),
+            };
+            let ts_ns = ts_ms.saturating_mul(1_000_000);
+            if let Some(previous) = self.last_trade_id {
+                let expected = previous.saturating_add(1);
+                if trade_id != expected {
+                    self.last_trade_id = Some(trade_id);
+                    events.push(AdapterEvent::Gap {
+                        expected,
+                        observed: trade_id,
+                    });
+                    continue;
+                }
+            }
+            self.last_trade_id = Some(trade_id);
+            events.push(AdapterEvent::Trade(TradeEvent {
+                header: EventHeader::new(
+                    self.subscription.stream_id,
+                    trade_id,
+                    ts_ns,
+                    Provider::Okx,
+                    Environment::Live,
+                    DataStatus::Live,
+                ),
+                symbol_id: self.subscription.symbol_id,
+                timestamp_ns: ts_ns,
+                price_ticks,
+                quantity: quantity_units,
+                aggressor_side: side,
+            }));
+        }
+        Ok(events)
+    }
+}
+
+#[derive(Deserialize)]
+struct OkxTradesArg {
+    channel: String,
+    #[serde(rename = "instId")]
+    inst_id: String,
+}
+
+#[derive(Deserialize)]
+struct OkxTradesEnvelope {
+    arg: OkxTradesArg,
+    data: Vec<OkxTradeItem>,
+}
+
+#[derive(Deserialize)]
+struct OkxTradeItem {
+    #[serde(rename = "instId")]
+    inst_id: String,
+    #[serde(rename = "tradeId")]
+    trade_id: serde_json::Value,
+    px: String,
+    sz: String,
+    side: String,
+    ts: serde_json::Value,
 }
 
 /// Explicit result from one deterministic local provider-persistence step.
@@ -690,6 +1057,86 @@ mod tests {
             .expect("conflict must not overwrite prior history");
         assert_eq!(retained_payload, original_payload);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn gate_futures_adapter_decodes_signed_contracts_and_detects_gaps() {
+        let sub = PublicTradeSubscription {
+            provider: PublicProvider::GateFutures,
+            symbol_id: 2,
+            provider_symbol: "BTC_USDT",
+            price_scale: 10,
+            quantity_scale: 1,
+            stream_id: 11,
+        };
+        let mut adapter = GateFuturesTradeAdapter::new(sub).expect("gate adapter");
+        let events = adapter
+            .decode(br#"{"channel":"futures.trades","event":"update","result":[{"contract":"BTC_USDT","id":100,"create_time_ms":1000,"price":"50000.5","size":"-3"}]}"#)
+            .expect("valid gate frame");
+        assert_eq!(
+            events,
+            vec![AdapterEvent::Trade(TradeEvent {
+                header: EventHeader::new(11, 100, 1_000_000_000, Provider::GateIo, Environment::Live, DataStatus::Live),
+                symbol_id: 2,
+                timestamp_ns: 1_000_000_000,
+                price_ticks: 500_005,
+                quantity: 3,
+                aggressor_side: AggressorSide::Sell,
+            })]
+        );
+        let gap = adapter
+            .decode(br#"{"channel":"futures.trades","event":"update","result":[{"contract":"BTC_USDT","id":102,"create_time_ms":2000,"price":"50001.0","size":"1"}]}"#)
+            .expect("gap event");
+        assert_eq!(gap, vec![AdapterEvent::Gap { expected: 101, observed: 102 }]);
+    }
+
+    #[test]
+    fn bybit_linear_adapter_assigns_unique_sequences_for_shared_sweep_seq_and_dedups_uuids() {
+        let sub = PublicTradeSubscription {
+            provider: PublicProvider::BybitLinear,
+            symbol_id: 3,
+            provider_symbol: "BTCUSDT",
+            price_scale: 100,
+            quantity_scale: 1_000,
+            stream_id: 12,
+        };
+        let mut adapter = BybitLinearTradeAdapter::new(sub).expect("bybit adapter");
+        let events = adapter
+            .decode(br#"{"topic":"publicTrade.BTCUSDT","data":[{"s":"BTCUSDT","i":"uuid-1","seq":777,"T":1000,"p":"100.25","v":"0.500","S":"Buy"},{"s":"BTCUSDT","i":"uuid-2","seq":777,"T":1000,"p":"100.30","v":"0.250","S":"Buy"},{"s":"BTCUSDT","i":"uuid-1","seq":777,"T":1000,"p":"100.25","v":"0.500","S":"Buy"}]}"#)
+            .expect("valid bybit sweep");
+        assert_eq!(events.len(), 2);
+        let AdapterEvent::Trade(first) = events[0] else { panic!("expected trade") };
+        let AdapterEvent::Trade(second) = events[1] else { panic!("expected trade") };
+        assert_eq!(first.header.sequence, 1);
+        assert_eq!(second.header.sequence, 2);
+        assert_eq!(first.header.provider, Provider::Bybit);
+        assert_eq!(first.price_ticks, 10_025);
+        assert_eq!(second.quantity, 250);
+    }
+
+    #[test]
+    fn okx_swap_adapter_enforces_swap_identity_and_decodes_trades() {
+        let sub = PublicTradeSubscription {
+            provider: PublicProvider::OkxSwap,
+            symbol_id: 4,
+            provider_symbol: "BTC-USDT-SWAP",
+            price_scale: 10,
+            quantity_scale: 100,
+            stream_id: 13,
+        };
+        let mut adapter = OkxSwapTradeAdapter::new(sub).expect("okx adapter");
+        let events = adapter
+            .decode(br#"{"arg":{"channel":"trades","instId":"BTC-USDT-SWAP"},"data":[{"instId":"BTC-USDT-SWAP","tradeId":"50","px":"65000.1","sz":"1.25","side":"sell","ts":"1700000000000"}]}"#)
+            .expect("valid okx trade");
+        assert_eq!(events.len(), 1);
+        let AdapterEvent::Trade(trade) = events[0] else { panic!("expected trade") };
+        assert_eq!(trade.header.provider, Provider::Okx);
+        assert_eq!(trade.header.sequence, 50);
+        assert_eq!(trade.aggressor_side, AggressorSide::Sell);
+        assert_eq!(
+            adapter.decode(br#"{"arg":{"channel":"trades","instId":"ETH-USDT-SWAP"},"data":[]}"#),
+            Err(AdapterError::InvalidFrame)
+        );
     }
 }
 

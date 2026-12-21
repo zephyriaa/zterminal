@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { isWorkspaceRoute, legacyWorkspaceStorage } from "@/lib/workspaces/route-storage";
+import { cloudApiRequest, isTauriRuntime, openWorkspaceWindow, workspaceHref } from "@/lib/desktop/runtime";
 import { useCloudSyncStatus } from "@/stores/cloud-sync-status";
 import { MARKET_PROVIDERS, type MarketProvider, type DataStatus, type Environment, type ProviderId } from "@/lib/market/types";
 import { useChartDocuments } from "@/stores/chart-documents";
@@ -179,13 +180,16 @@ export const useWorkspace = create<WorkspaceState>()(
         set({ workspaces: [...s.workspaces, ws] });
         if (!s.cloudAuthenticated) return;
         // Attempt cloud sync; update status store so the UI reflects success/failure.
-        void fetch("/api/cloud/workspaces", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(ws),
-        })
-          .then((res) => {
-            if (res.ok) {
+        const postCloud = isTauriRuntime()
+          ? cloudApiRequest("POST", "/api/cloud/workspaces", ws).then((res) => res.status >= 200 && res.status < 300)
+          : fetch("/api/cloud/workspaces", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(ws),
+            }).then((res) => res.ok);
+        void postCloud
+          .then((ok) => {
+            if (ok) {
               useCloudSyncStatus.setState({ status: "Workspace saved to cloud" });
             } else {
               useCloudSyncStatus.setState({ status: "Cloud save failed · saved locally" });
@@ -196,7 +200,11 @@ export const useWorkspace = create<WorkspaceState>()(
           });
       },
       loadWorkspace: (id) => {
-        if (isWorkspaceRoute()) { window.open(`/workspaces/${encodeURIComponent(id)}`, "_blank", "noopener"); return; }
+        if (isWorkspaceRoute()) {
+          if (isTauriRuntime()) { void openWorkspaceWindow(id); return; }
+          window.open(workspaceHref(id), "_blank", "noopener");
+          return;
+        }
         const ws = [...get().workspaces, ...get().cloudWorkspaces].find((w) => w.id === id);
         if (!ws) return;
         useChartDocuments.getState().restoreDocuments(ws.id, ws.chartDocuments ?? []);

@@ -9,6 +9,7 @@ import {
   StatusBadge,
 } from "@/components/public/public-primitives";
 import "@/components/public/public-theme.css";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 import styles from "./research.module.css";
 
 export const metadata: Metadata = {
@@ -229,7 +230,7 @@ export default function ResearchPage() {
             </p>
           </div>
           <div className={styles.actionBannerButtons}>
-            <CTAButton href="/terminal">Open ZTerminal</CTAButton>
+            <CTAButton href={IS_DESKTOP_EXPORT ? "/workspaces" : "/terminal"}>Open ZTerminal</CTAButton>
             <CTAButton href="/docs/python-research" secondary>
               Python API Guide
             </CTAButton>

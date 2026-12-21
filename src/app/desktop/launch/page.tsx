@@ -14,7 +14,7 @@ export default function LaunchPage() {
 
   const handleOffline = async () => {
     await invoke('resize_window', { width: 1440, height: 900 }).catch(console.error);
-    router.push('/desktop/dashboard');
+    router.push('/workspaces');
   };
 
   return (

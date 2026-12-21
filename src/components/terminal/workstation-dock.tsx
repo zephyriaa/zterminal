@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   Bell,
@@ -24,6 +25,7 @@ import { CodeEditor } from "./code-editor";
 import { useStrategy } from "@/stores/strategy";
 import { useWorkspace } from "@/stores/workspace";
 import { cn } from "@/lib/utils";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 import { simulateTradeSequence, type MonteCarloSummary } from "@/domain/validation/resampling";
 
 export type DockTab = "script" | "tester" | "research" | "data" | "alerts" | "trading";
@@ -175,7 +177,7 @@ function ScriptPanel({ source, setSource, lastCompile, busy, validate, runBackte
       <span className="text-[10px] text-muted-foreground font-mono-num">strategy.py</span>
       <span className="text-[10px] text-muted-foreground/60">·</span>
       <span className="text-[10px] text-muted-foreground">Python Research API</span>
-      <a href="/docs/python-research" target="_blank" rel="noreferrer" className="ml-1 inline-flex h-6 items-center gap-1 rounded-[3px] px-1.5 text-[10px] text-mdata hover:bg-mdata/10"><BookOpen className="h-3 w-3" />Python docs</a>
+      <Link href="/docs/python-research" target={IS_DESKTOP_EXPORT ? undefined : "_blank"} rel={IS_DESKTOP_EXPORT ? undefined : "noreferrer"} className="ml-1 inline-flex h-6 items-center gap-1 rounded-[3px] px-1.5 text-[10px] text-mdata hover:bg-mdata/10"><BookOpen className="h-3 w-3" />Python docs</Link>
       <div className="ml-auto flex items-center gap-1">
         <button onClick={() => window.dispatchEvent(new Event("zterminal:saved"))} className="dock-action"><Save className="w-3 h-3" />Save</button>
         <button onClick={validate} disabled={busy !== null} className="dock-action"><CheckCircle2 className="w-3 h-3" />{busy === "validate" ? "Validating" : "Validate"}</button>

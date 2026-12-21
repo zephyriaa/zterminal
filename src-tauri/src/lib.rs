@@ -1,9 +1,17 @@
+mod auth;
+mod calendar;
 mod commands;
+mod helper;
+mod market_stream;
+mod tray;
+
 use std::sync::Mutex;
 use tauri::Manager;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let store = app
                 .path()
@@ -12,6 +20,16 @@ pub fn run() {
                 .and_then(zt_workstation_local::Store::open);
             // Storage failures remain visible in the shell instead of causing a startup panic.
             app.manage(commands::LocalState(Mutex::new(store)));
+            app.manage(Mutex::new(commands::SyncRegistry::default()));
+            app.manage(helper::HelperSupervisor::default());
+            app.manage(market_stream::MarketStreamManager::default());
+            app.manage(auth::AuthManager::default());
+
+            // Initialize system tray integration with menu and event handlers
+            if let Err(e) = tray::create_tray(app.handle()) {
+                eprintln!("[ZTerminal] Warning: Failed to initialize system tray: {e}");
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -21,8 +39,38 @@ pub fn run() {
             commands::create_workspace,
             commands::save_workspace,
             commands::import_history,
-            commands::load_scene
+            commands::load_scene,
+            commands::resize_window,
+            commands::minimize_window,
+            commands::maximize_window,
+            commands::close_window,
+            commands::open_workspace_window,
+            commands::focus_main_window,
+            commands::open_external_url,
+            commands::save_export_file,
+            commands::save_binary_export_file,
+            commands::fetch_dashboard_data,
+            commands::trigger_sync,
+            commands::ensure_local_helper,
+            commands::get_helper_pairing_code,
+            commands::mirror_workspace_snapshot,
+            commands::list_mirrored_workspaces,
+            commands::delete_mirrored_workspace,
+            commands::fetch_deribit_gex,
+            commands::stop_market_stream,
+            commands::start_native_sign_in,
+            commands::get_native_session,
+            commands::sign_out_native,
+            commands::cloud_api_request,
+            commands::fetch_local_economic_calendar,
+            commands::stream_market_data
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run ZTerminal local workstation");
+        .build(tauri::generate_context!())
+        .expect("failed to build ZTerminal local workstation")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<helper::HelperSupervisor>().shutdown();
+                app.state::<market_stream::MarketStreamManager>().stop_all();
+            }
+        });
 }

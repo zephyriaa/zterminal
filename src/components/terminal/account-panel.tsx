@@ -25,6 +25,13 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  cloudApiRequest,
+  isTauriRuntime,
+  notifyNativeAuthChanged,
+  signOutNative,
+  startNativeSignIn,
+} from "@/lib/desktop/runtime";
 
 // Curated institutional quantitative avatar presets (encoded SVG data URIs)
 export const INSTITUTIONAL_AVATAR_PRESETS = [
@@ -113,6 +120,10 @@ export function AccountPanel({
   }, [onClose]);
 
   useEffect(() => {
+    if (isTauriRuntime()) {
+      setGoogleSignInAvailable(true);
+      return;
+    }
     let active = true;
     void fetch("/api/auth/config", { cache: "no-store" })
       .then(async (response) => ({ response, body: await response.json().catch(() => null) }))
@@ -126,6 +137,20 @@ export function AccountPanel({
   }, []);
 
   const handleGoogleSignIn = async () => {
+    if (isTauriRuntime()) {
+      setSigningIn(true);
+      setAuthError(null);
+      try {
+        await startNativeSignIn();
+        notifyNativeAuthChanged();
+        await updateSession();
+      } catch (err) {
+        setAuthError(err instanceof Error ? err.message : "We couldn't start Google sign-in. Please try again.");
+      } finally {
+        setSigningIn(false);
+      }
+      return;
+    }
     if (!googleSignInAvailable) {
       setAuthError("Cloud identity is not configured for this deployment. Your local research remains available on this device.");
       return;
@@ -144,6 +169,12 @@ export function AccountPanel({
   const handleSignOut = async () => {
     setSigningOut(true); setAuthError(null);
     try {
+      if (isTauriRuntime()) {
+        await signOutNative();
+        notifyNativeAuthChanged();
+        await updateSession();
+        return;
+      }
       await signOut({ callbackUrl: "/workspaces", redirect: false });
       const remaining = await updateSession();
       if (remaining) setAuthError("Sign-out could not be completed. Please try again.");
@@ -183,6 +214,27 @@ export function AccountPanel({
       const trimmedName = nameInput.trim();
       const trimmedImage = imageInput.trim();
 
+      if (isTauriRuntime()) {
+        const res = await cloudApiRequest<{ message?: string; errors?: Array<{ message?: string }> }>(
+          "PATCH",
+          "/api/user/profile",
+          {
+            name: trimmedName || undefined,
+            image: trimmedImage || null,
+          },
+        );
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(res.body?.message || res.body?.errors?.[0]?.message || "Failed to update profile");
+        }
+        await updateSession();
+        setProfileSuccessMsg("Profile updated successfully");
+        setTimeout(() => {
+          setProfileSuccessMsg(null);
+          setIsEditing(false);
+        }, 1400);
+        return;
+      }
+
       const response = await fetch("/api/user/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -217,7 +269,7 @@ export function AccountPanel({
     setImageInput("https://lh3.googleusercontent.com/a/default-user=s96-c");
   };
 
-  const authenticated = status === "authenticated" && Boolean(session?.user?.email);
+  const authenticated = status === "authenticated" && Boolean(session?.user?.email || (session?.user as { id?: string } | undefined)?.id);
   const displayName = session?.user?.name || session?.user?.email || "Research workspace";
   const userImage = session?.user?.image;
 

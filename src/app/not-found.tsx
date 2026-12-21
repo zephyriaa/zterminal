@@ -6,6 +6,7 @@ import {
   TechnicalEyebrow,
 } from "@/components/public/public-primitives";
 import "@/components/public/public-theme.css";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 import styles from "./not-found.module.css";
 
 export default function NotFound() {
@@ -31,7 +32,7 @@ export default function NotFound() {
 
         <div className={styles.actions}>
           <CTAButton href="/">Back to overview</CTAButton>
-          <CTAButton href="/terminal" secondary>
+          <CTAButton href={IS_DESKTOP_EXPORT ? "/workspaces" : "/terminal"} secondary>
             Open ZTerminal
           </CTAButton>
         </div>

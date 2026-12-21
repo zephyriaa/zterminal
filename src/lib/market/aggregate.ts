@@ -1,4 +1,5 @@
 import { DIRECT_VENUES, fetchPublicBars, type DirectVenue } from "./public-data";
+import { registerRuntimeContracts } from "./contracts";
 import { chartHistoryRange } from "./chart-data";
 import { fetchBarsDeduplicated } from "./bars-dedup";
 import { TIMEFRAME_SECONDS, type Bar, type BarsResult, type ContractMetadata, type Timeframe } from "./types";
@@ -100,6 +101,10 @@ export async function fetchAggregatedBars(
       const fulfilled = settled
         .filter((r): r is PromiseFulfilledResult<BarsResult> => r.status === "fulfilled")
         .map(r => r.value);
+
+      if (fulfilled.length) {
+        registerRuntimeContracts(fulfilled.map(r => r.contract));
+      }
 
       if (!fulfilled.length) {
         const firstErr = settled.find(r => r.status === "rejected") as PromiseRejectedResult | undefined;

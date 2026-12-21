@@ -3,13 +3,14 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 import styles from "./docs.module.css";
 
 const DOCS_NAV = [
   { href: "/docs", label: "Overview" },
   { href: "/docs/backtesting", label: "Backtesting & AI Guide" },
   { href: "/docs/python-research", label: "Python Research API" },
-  { href: "/docs/windows/install", label: "Windows installation" },
+  ...(IS_DESKTOP_EXPORT ? [] : [{ href: "/docs/windows/install", label: "Windows installation" }]),
   { href: "/docs/zscript", label: "ZScript migration" },
 ];
 

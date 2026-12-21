@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ScriptRecord } from "../local-research/contracts";
+import type { DirectVenue } from "../market/public-data";
 
 export const STARTERS = {
   chart: { name: "Chart", description: "One chart. Add tools as you need them." },
@@ -40,7 +41,7 @@ export function summarize(record: WorkspaceRecord): WorkspaceSummary {
   const { id, name, starter, symbol, timeframe, marketProvider } = record.snapshot;
   return { id, name, starter, symbol, timeframe, marketProvider, updatedAt: record.updatedAt, lastOpenedAt: record.lastOpenedAt, ownerId: record.ownerId, dirty: record.dirty };
 }
-export function newWorkspace(name: string, starter: WorkspaceStarter, provider: "gateio" | "binance" = "gateio", symbol = "BTCUSDT", timeframe: WorkspaceSnapshot["timeframe"] = "5m"): WorkspaceSnapshot {
+export function newWorkspace(name: string, starter: WorkspaceStarter, provider: DirectVenue = "gateio", symbol = "BTCUSDT", timeframe: WorkspaceSnapshot["timeframe"] = "5m"): WorkspaceSnapshot {
   return workspaceSnapshotSchema.parse({
     version: 3, revision: 0, id: crypto.randomUUID(), name, starter, marketProvider: provider,
     symbol, timeframe, timezone: "UTC", createdAt: Date.now(), view: starter === "research" ? "strategy" : "chart",

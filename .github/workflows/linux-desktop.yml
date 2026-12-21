@@ -1,0 +1,152 @@
+name: Linux Desktop Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "desktop-v*"
+  pull_request:
+    paths:
+      - "src-tauri/**"
+      - "crates/**"
+      - "research/desktop/**"
+      - "scripts/export-desktop.mjs"
+      - "scripts/setup-ubuntu.sh"
+      - "src/lib/desktop/**"
+      - "docs/desktop/**"
+      - ".github/workflows/linux-desktop.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  linux-deb:
+    name: Build & Verify Linux .deb (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            src-tauri
+
+      - name: Install Linux Tauri system dependencies
+        run: bash scripts/setup-ubuntu.sh
+
+      - name: Install locked npm dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace
+
+      - name: Run workstation-core Rust tests
+        run: cargo test --manifest-path src-tauri/workstation-core/Cargo.toml
+
+      - name: Run Tauri desktop Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Run desktop TypeScript and E2E contract tests
+        run: node --import tsx --test tests/phase2-desktop-streams.test.ts tests/e2e/desktop/*.test.ts
+
+      - name: Build static desktop frontend export
+        run: npm run desktop:export
+
+      - name: Build Debian package (.deb)
+        run: npm run desktop:build:deb
+
+      - name: Inspect .deb metadata and bundled Helper resources
+        run: |
+          DEB_PATH="$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)"
+          dpkg-deb -I "$DEB_PATH"
+          INFO="$(dpkg-deb -I "$DEB_PATH")"
+          echo "$INFO" | grep -q "libwebkit2gtk-4.1-0"
+          echo "$INFO" | grep -q "Section: finance"
+          CONTENTS="$(dpkg-deb -c "$DEB_PATH")"
+          echo "$CONTENTS" | grep -E 'zterminal-desktop|\.desktop|helper/(server\.py|requirements\.lock)'
+          echo "$CONTENTS" | grep -q "helper/server.py"
+          echo "$CONTENTS" | grep -q "helper/requirements.lock"
+          echo "$CONTENTS" | grep -q '\.desktop$'
+          sha256sum "$DEB_PATH" > SHA256SUMS-deb.txt
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zterminal-linux-deb
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            SHA256SUMS-deb.txt
+          if-no-files-found: error
+
+  linux-appimage:
+    name: Build & Smoke Test Linux .AppImage (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            src-tauri
+
+      - name: Install Linux Tauri system dependencies and Xvfb
+        run: |
+          bash scripts/setup-ubuntu.sh
+          sudo apt-get install -y --no-install-recommends xvfb
+
+      - name: Install locked npm dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build static desktop frontend export
+        run: npm run desktop:export
+
+      - name: Build AppImage bundle
+        env:
+          NO_STRIP: "true"
+        run: npm run desktop:build:appimage
+
+      - name: Smoke test AppImage launch under Xvfb
+        run: |
+          APPIMAGE_PATH="$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)"
+          chmod +x "$APPIMAGE_PATH"
+          set +e
+          APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 xvfb-run -a timeout 12s "$APPIMAGE_PATH"
+          STATUS=$?
+          set -e
+          test "$STATUS" -eq 124 -o "$STATUS" -eq 0
+          sha256sum "$APPIMAGE_PATH" > SHA256SUMS-appimage.txt
+
+      - name: Upload .AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zterminal-linux-appimage
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            SHA256SUMS-appimage.txt
+          if-no-files-found: error

@@ -1,22 +1,24 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ZTerminal",
-  "version": "0.2.2",
+  "version": "0.2.1",
   "identifier": "com.zterminal.workstation",
   "build": {
-    "beforeDevCommand": "npm run workstation:dev",
-    "beforeBuildCommand": "npm run workstation:build",
-    "devUrl": "http://127.0.0.1:1420",
-    "frontendDist": "../out/workstation"
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run desktop:export",
+    "devUrl": "http://127.0.0.1:3000",
+    "frontendDist": "../out"
   },
   "app": {
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; form-action 'none'"
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src ipc: http://ipc.localhost tauri: http://127.0.0.1:47321 https://zterminal.dpdns.org wss://*.gate.io wss://*.binance.com https://*.gate.io https://*.binance.com https://api.binance.com https://fapi.binance.com https://api.bybit.com wss://stream.bybit.com https://www.okx.com wss://ws.okx.com https://api.gateio.ws wss://fx-ws.gateio.ws https://www.deribit.com; object-src 'none'; base-uri 'self'; form-action 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src ipc: http://ipc.localhost tauri: http://127.0.0.1:3000 ws://127.0.0.1:3000 http://localhost:3000 ws://localhost:3000 http://127.0.0.1:47321 https://zterminal.dpdns.org wss://*.gate.io wss://*.binance.com https://*.gate.io https://*.binance.com https://api.binance.com https://fapi.binance.com https://api.bybit.com wss://stream.bybit.com https://www.okx.com wss://ws.okx.com https://api.gateio.ws wss://fx-ws.gateio.ws https://www.deribit.com; object-src 'none'; base-uri 'self'; form-action 'none'"
     },
     "windows": [
       {
         "label": "main",
         "title": "ZTerminal — Quantitative Workstation",
+        "url": "/workspaces",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,
@@ -28,7 +30,60 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": ["deb", "appimage", "nsis"],
+    "resources": {
+      "../research/desktop/analytics.py": "helper/analytics.py",
+      "../research/desktop/archive.py": "helper/archive.py",
+      "../research/desktop/child.py": "helper/child.py",
+      "../research/desktop/controller.py": "helper/controller.py",
+      "../research/desktop/engine.py": "helper/engine.py",
+      "../research/desktop/execution_models.py": "helper/execution_models.py",
+      "../research/desktop/process_limits.py": "helper/process_limits.py",
+      "../research/desktop/research_analysis.py": "helper/research_analysis.py",
+      "../research/desktop/research_market.py": "helper/research_market.py",
+      "../research/desktop/script_inspection.py": "helper/script_inspection.py",
+      "../research/desktop/server.py": "helper/server.py",
+      "../research/desktop/validation.py": "helper/validation.py",
+      "../research/desktop/zterminal.py": "helper/zterminal.py",
+      "../research/desktop/requirements.lock": "helper/requirements.lock",
+      "../research/desktop/LICENSE.txt": "helper/LICENSE.txt",
+      "../research/desktop/THIRD-PARTY-NOTICES.md": "helper/THIRD-PARTY-NOTICES.md",
+      "../research/desktop/VECTORBT-LICENSE.md": "helper/VECTORBT-LICENSE.md"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/64x64.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico",
+      "icons/icon.icns"
+    ],
+    "category": "Finance",
+    "shortDescription": "ZTerminal Native Quantitative Workstation",
+    "longDescription": "High-performance native quantitative trading terminal for Linux powered by Tauri v2 and Rust.",
+    "copyright": "Copyright © 2026 ZTerminal. All rights reserved.",
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libayatana-appindicator3-1",
+          "librsvg2-2",
+          "libssl3"
+        ],
+        "recommends": [
+          "python3",
+          "python3-venv"
+        ],
+        "desktopTemplate": "linux/zterminal.desktop.hbs",
+        "section": "finance",
+        "priority": "optional"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

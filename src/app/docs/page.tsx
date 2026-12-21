@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 
 import styles from "./docs.module.css";
 
@@ -21,12 +22,16 @@ const GUIDES = [
     description: "Write Python strategies, run local research, and inspect reproducible backtest evidence.",
     href: "/docs/python-research",
   },
-  {
-    title: "Windows installation",
-    tag: "WORKSTATION SETUP",
-    description: "Verified release availability, code signing, cryptographic checksum verification, and native installation.",
-    href: "/docs/windows/install",
-  },
+  ...(IS_DESKTOP_EXPORT
+    ? []
+    : [
+        {
+          title: "Windows installation",
+          tag: "WORKSTATION SETUP",
+          description: "Verified release availability, code signing, cryptographic checksum verification, and native installation.",
+          href: "/docs/windows/install",
+        },
+      ]),
   {
     title: "ZScript migration",
     tag: "ARCHIVAL RECORD",

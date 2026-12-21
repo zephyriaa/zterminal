@@ -32,7 +32,7 @@ test("small device clock drift feeds observed trade and book indicators; large f
   assert.ok(session.now >= now + 1500, "health polling must not rewind the source window");
   internal.emit("BTC_USDT", { ...trade, sequence: 2, timestamp: now + 60000 });
   assert.equal(session.trades.length, 1);
-  assert.match(states.at(-1)?.reason ?? "", /ahead.*Synchronize Windows/);
+  assert.match(states.at(-1)?.reason ?? "", /ahead.*Synchronize your device clock/);
   assert.equal(states.at(-1)?.dataStatus, "UNAVAILABLE");
   session.dispose();
 });

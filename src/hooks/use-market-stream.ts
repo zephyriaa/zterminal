@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { io, type Socket } from "socket.io-client";
 import { PublicMarketDataProvider, type StreamEvent } from "@/lib/market/public-stream";
+import { DIRECT_VENUES, type DirectVenue } from "@/lib/market/public-data";
 import type { DataStatus, DepthEvent, DepthLevel, DerivativesEvent, FeedHealth, LiquidationEvent, ProviderId, QuoteEvent, TradeEvent } from "@/lib/market/types";
 import { acceptsStreamEvent, freshFeedHealth, gatewayMatches, streamSymbol, type GatewayState } from "@/lib/market/provenance";
 import { CONTRACTS } from "@/lib/market/contracts";
@@ -89,12 +90,24 @@ function releaseSocket() {
   latestGatewayState = { state: "connecting", dataStatus: "DISCONNECTED" };
 }
 
+function usesDirectStream(provider: ProviderId): provider is DirectVenue {
+  if (process.env.NEXT_PUBLIC_MARKET_TRANSPORT === "gateway") return false;
+  if (provider === "gateio" || provider === "binance") return true;
+  // In browsers / Tauri webviews without an explicit gateway URL, route all 4 perpetual DIRECT_VENUES directly.
+  // Preserves Node.js gateway unit tests (tests/bybit-gateway.test.ts, tests/bybit-feed-status.test.ts) where window is undefined or NEXT_PUBLIC_MARKET_GATEWAY_URL is set.
+  return (
+    typeof window !== "undefined" &&
+    !process.env.NEXT_PUBLIC_MARKET_GATEWAY_URL &&
+    (DIRECT_VENUES as readonly string[]).includes(provider)
+  );
+}
+
 function ensureSocket(): Socket | null {
   if (socket || directFeed) return socket;
   stopSelectionWatch ??= useWorkspace.subscribe((state, previous) => {
     if (state.marketProvider === previous.marketProvider) return;
     selectionSince = Date.now(); generation++;
-    if (socket && (process.env.NEXT_PUBLIC_MARKET_TRANSPORT === "gateway" || !["gateio", "binance"].includes(state.marketProvider))) {
+    if (socket && !usesDirectStream(state.marketProvider)) {
       for (const key of allSymbols()) socket.emit("unsubscribe", { symbol: key.slice(key.indexOf(":") + 1) });
       subscribedKeys.clear(); publishState(latestGatewayState);
       return;
@@ -109,7 +122,7 @@ function ensureSocket(): Socket | null {
     for (const key of allSymbols()) subscribeSymbol(key);
   });
   const provider = useWorkspace.getState().marketProvider;
-  if (process.env.NEXT_PUBLIC_MARKET_TRANSPORT !== "gateway" && (provider === "gateio" || provider === "binance")) {
+  if (usesDirectStream(provider)) {
     selectionSince = Date.now();
     directFeed = new PublicMarketDataProvider(provider);
     stopDirectState = directFeed.onState(state => publishState(state));

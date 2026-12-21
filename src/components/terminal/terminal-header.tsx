@@ -35,11 +35,12 @@ export function TerminalHeader() {
       <div className="flex items-center gap-2">
         <div className="flex items-center gap-2 pr-2 border-r hairline">
           <Image
-            src="/brand/zterminal-mark-kit-v1.png"
+            src="/brand/app-icon.svg"
             alt="ZTerminal"
             width={22}
             height={22}
             priority
+            unoptimized
             className="rounded shrink-0"
           />
           <div className="hidden md:flex flex-col">

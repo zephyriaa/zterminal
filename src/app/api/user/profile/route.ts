@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { verifiedServerSession } from "@/server/auth-session";
 import { db } from "@/lib/db";
-import { isSameOriginMutation } from "@/lib/auth-policy";
+import { extractNativeBearerToken, isSameOriginMutation } from "@/lib/auth-policy";
+import { resolveAuthenticatedUser } from "@/server/workspaces/dal";
 
 const updateProfileSchema = z.object({
   name: z.string().trim().min(1, "Name cannot be empty").max(80, "Name cannot exceed 80 characters").optional(),
@@ -18,16 +18,15 @@ const updateProfileSchema = z.object({
     .nullable(),
 });
 
-export async function GET() {
+export async function GET(request?: NextRequest) {
   try {
-    const session = await verifiedServerSession();
-    const userId = (session?.user as { id?: string } | undefined)?.id;
-    if (!userId) {
+    const auth = await resolveAuthenticatedUser(request);
+    if (!auth) {
       return NextResponse.json({ code: "AUTH_REQUIRED", message: "Sign in with a verified Google account to view profile." }, { status: 401 });
     }
 
     const user = await db.user.findUnique({
-      where: { id: userId },
+      where: { id: auth.user.id },
       select: { id: true, email: true, name: true, image: true, createdAt: true, updatedAt: true },
     });
 
@@ -40,11 +39,10 @@ export async function GET() {
 }
 
 export async function PATCH(request: NextRequest) {
-  if (!isSameOriginMutation(request)) return NextResponse.json({ code: "INVALID_ORIGIN", message: "Open ZTerminal to update your profile." }, { status: 403 });
+  if (!extractNativeBearerToken(request) && !isSameOriginMutation(request)) return NextResponse.json({ code: "INVALID_ORIGIN", message: "Open ZTerminal to update your profile." }, { status: 403 });
   try {
-    const session = await verifiedServerSession();
-    const userId = (session?.user as { id?: string } | undefined)?.id;
-    if (!userId) {
+    const auth = await resolveAuthenticatedUser(request);
+    if (!auth) {
       return NextResponse.json({ code: "AUTH_REQUIRED", message: "Sign in with a verified Google account to update profile." }, { status: 401 });
     }
 
@@ -64,7 +62,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const updatedUser = await db.user.update({
-      where: { id: userId },
+      where: { id: auth.user.id },
       data: dataToUpdate,
       select: { id: true, email: true, name: true, image: true, updatedAt: true },
     });

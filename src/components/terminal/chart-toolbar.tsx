@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AreaChart,
   BarChart3,
@@ -18,6 +18,7 @@ import type { Timeframe } from "@/lib/market/types";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { MultiChartLayout } from "@/stores/multi-chart";
+import { IS_DESKTOP_EXPORT, isTauriRuntime } from "@/lib/desktop/runtime";
 
 const TIMEFRAMES: { value: Timeframe; label: string }[] = [
   { value: "1m", label: "1m" },
@@ -62,9 +63,14 @@ type Props = {
 export function ChartToolbar(props: Props) {
   const [showLayoutMenu, setShowLayoutMenu] = useState(false);
   const [showProviderMenu, setShowProviderMenu] = useState(false);
+  const [hideCoinbase, setHideCoinbase] = useState(IS_DESKTOP_EXPORT);
   const providerButtonRef = useRef<HTMLButtonElement>(null);
   const layoutButtonRef = useRef<HTMLButtonElement>(null);
   const currentLayout = props.layout ?? "1";
+  useEffect(() => {
+    if (isTauriRuntime()) setHideCoinbase(true);
+  }, []);
+  const visibleProviders = hideCoinbase ? PROVIDERS.filter(p => p.id !== "coinbase") : PROVIDERS;
 
   return (
     <div className="zt-chart-toolbar" aria-label="Chart controls" onKeyDownCapture={event => {
@@ -140,7 +146,7 @@ export function ChartToolbar(props: Props) {
                 <div className="px-2 py-0.5 text-[9px] text-[#8b949e] border-b border-[#21262d] uppercase tracking-wider font-semibold">
                   Providers
                 </div>
-                {PROVIDERS.map((prov) => {
+                {visibleProviders.map((prov) => {
                   const isSelected = prov.id === "aggregated"
                     ? props.providerLabel.toLowerCase().includes("aggregated")
                     : !props.providerLabel.toLowerCase().includes("aggregated") && props.providerLabel.toLowerCase().includes(prov.id);

@@ -15,8 +15,9 @@ export const OKX_BAR_MAP: Record<Timeframe, string> = {
 };
 
 export function normalizeOkxInstrument(raw: string): string {
-  if (/^[A-Z0-9]+-USDT-SWAP$/.test(raw)) return raw;
-  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const trimmed = raw.trim().toUpperCase();
+  if (/^[A-Z0-9]+-USDT-SWAP$/.test(trimmed)) return trimmed;
+  const cleaned = trimmed.replace(/[^A-Z0-9]/g, "");
   if (cleaned.endsWith("USDT")) {
     return `${cleaned.slice(0, -4)}-USDT`;
   }

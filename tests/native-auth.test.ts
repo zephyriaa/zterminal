@@ -4,7 +4,8 @@ import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
-import { authorizeNative, exchangeNative, nativeAuthorization, nativeConsent, nativeHash, nativeIdentity, nativeTokenRequest, revokeNative, revokeNativeDevices, verifyNativeConsent } from "../src/lib/native-auth";
+import { extractNativeBearerToken } from "../src/lib/auth-policy";
+import { authorizeNative, exchangeNative, nativeAuthorization, nativeCodeHash, nativeConsent, nativeHash, nativeIdentity, nativeSyncIdentity, nativeTokenRequest, NATIVE_SCOPE, NATIVE_SYNC_SCOPE, revokeNative, revokeNativeDevices, verifyNativeConsent } from "../src/lib/native-auth";
 
 test("native identity boundaries use real isolated database transactions; no real login", async t => {
   const root = await mkdtemp(path.join(tmpdir(), "zt-native-auth-test-"));
@@ -15,8 +16,10 @@ test("native identity boundaries use real isolated database transactions; no rea
   const redeem = (code: string) => ({ grant_type: "authorization_code" as const, client_id: "zterminal-windows" as const, code, code_verifier: verifier, redirect_uri: request.redirect_uri });
   const refresh = (token: string) => ({ grant_type: "refresh_token" as const, client_id: "zterminal-windows" as const, refresh_token: token });
   try {
-    await db.$executeRawUnsafe('CREATE TABLE "User" ("id" TEXT PRIMARY KEY,"email" TEXT UNIQUE,"name" TEXT,"image" TEXT,"emailVerified" DATETIME,"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" DATETIME NOT NULL)');
+    await db.$executeRawUnsafe('CREATE TABLE "User" ("id" TEXT PRIMARY KEY,"email" TEXT UNIQUE,"name" TEXT,"image" TEXT,"emailVerified" DATETIME,"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)');
     await db.$executeRawUnsafe('CREATE TABLE "Session" ("id" TEXT PRIMARY KEY,"userId" TEXT NOT NULL,"sessionToken" TEXT UNIQUE NOT NULL,"expires" DATETIME NOT NULL)');
+    await db.$executeRawUnsafe('CREATE TABLE "Workspace" ("id" TEXT PRIMARY KEY,"ownerId" TEXT,"name" TEXT NOT NULL,"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+    await db.$executeRawUnsafe('CREATE TABLE "CloudWorkspaceState" ("id" TEXT PRIMARY KEY,"workspaceId" TEXT UNIQUE NOT NULL,"schemaVersion" INTEGER NOT NULL DEFAULT 1,"payload" TEXT NOT NULL,"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)');
     const migration = await readFile("prisma/migrations/20261028140000_native_identity/migration.sql", "utf-8");
     for (const statement of migration.split(";").filter(s => s.trim())) await db.$executeRawUnsafe(statement);
     await db.user.createMany({ data: [{ id: "TEST-native-a", name: "TEST ONLY A" }, { id: "TEST-native-b", name: "TEST ONLY B" }] });
@@ -33,8 +36,9 @@ test("native identity boundaries use real isolated database transactions; no rea
     });
     await t.test("wrong verifier/callback, expiry and code replay fail closed; hashes only", async () => {
       const code = await authorizeNative(db, "TEST-native-a", request, now);
-      const stored = await db.nativeAuthorizationCode.findUniqueOrThrow({ where: { codeHash: nativeHash(code) } });
+      const stored = await db.nativeAuthorizationCode.findUniqueOrThrow({ where: { codeHash: nativeCodeHash(request.client_id, code) } });
       assert.notEqual(stored.codeHash, code);
+      await assert.rejects(exchangeNative(db, { ...redeem(code), client_id: "zterminal-linux" }, now));
       await assert.rejects(exchangeNative(db, { ...redeem(code), code_verifier: "wrong".repeat(10) }, now));
       await assert.rejects(exchangeNative(db, { ...redeem(code), redirect_uri: "http://127.0.0.1:51001/native/callback" }, now));
       const session = await exchangeNative(db, redeem(code), now);
@@ -107,6 +111,143 @@ test("native identity boundaries use real isolated database transactions; no rea
         const info = await identity(identityRequest()); assert.equal(info.status, 200); assert.equal((await info.json()).scope, "native:identity");
         assert.equal((await revoke(new Request(origin + "/revoke", { method: "POST", body: JSON.stringify({ refresh_token: session.refresh_token }) }))).status, 200);
         assert.equal((await identity(identityRequest())).status, 401);
+
+        // Linux desktop client receives workspace sync scope while Windows stays identity-only.
+        const linuxReq = nativeAuthorization.parse({ client_id: "zterminal-linux", code_challenge_method: "S256", code_challenge: nativeHash(verifier), state: "l".repeat(43), redirect_uri: "http://127.0.0.1:51001/native/callback" });
+        const linuxGrant = await authorizeNative(db, "TEST-native-a", linuxReq);
+        const linuxTokenRes = await token(new Request(origin + "/token", {
+          method: "POST",
+          body: JSON.stringify({ grant_type: "authorization_code", client_id: "zterminal-linux", code: linuxGrant, code_verifier: verifier, redirect_uri: linuxReq.redirect_uri }),
+        }));
+        assert.equal(linuxTokenRes.status, 200);
+        const linuxSession = await linuxTokenRes.json();
+        assert.equal(linuxSession.scope, NATIVE_SYNC_SCOPE);
+        const linuxStored = await db.nativeDeviceSession.findUniqueOrThrow({ where: { id: linuxSession.session_id } });
+        assert.equal(linuxStored.name, "ZTerminal for Linux");
+        assert.equal(linuxStored.scope, NATIVE_SYNC_SCOPE);
+
+        // Refresh retains sync scope and refuses cross-client spoofing.
+        await assert.rejects(exchangeNative(db, { grant_type: "refresh_token", client_id: "zterminal-windows", refresh_token: linuxSession.refresh_token }));
+        const linuxRefreshed = await exchangeNative(db, { grant_type: "refresh_token", client_id: "zterminal-linux", refresh_token: linuxSession.refresh_token });
+        assert.equal(linuxRefreshed.scope, NATIVE_SYNC_SCOPE);
+        assert.equal((await nativeIdentity(db, linuxRefreshed.access_token)).scope, NATIVE_SYNC_SCOPE);
+        assert.equal((await nativeSyncIdentity(db, linuxRefreshed.access_token)).user.id, "TEST-native-a");
+
+        // Windows identity-only token is valid for /session but rejected by sync boundaries.
+        const winGrant = await authorizeNative(db, "TEST-native-a", request);
+        const winSession = await exchangeNative(db, redeem(winGrant));
+        assert.equal(winSession.scope, NATIVE_SCOPE);
+        assert.equal((await nativeIdentity(db, winSession.access_token)).scope, NATIVE_SCOPE);
+        await assert.rejects(nativeSyncIdentity(db, winSession.access_token));
+
+        // extractNativeBearerToken rejects mixed browser Origin/Cookie headers.
+        assert.equal(extractNativeBearerToken(new Request(origin, { headers: { authorization: `Bearer ${linuxRefreshed.access_token}` } })), linuxRefreshed.access_token);
+        assert.equal(extractNativeBearerToken(new Request(origin, { headers: { authorization: `Bearer ${linuxRefreshed.access_token}`, origin: "https://zterminal.test" } })), null);
+        assert.equal(extractNativeBearerToken(new Request(origin, { headers: { authorization: `Bearer ${linuxRefreshed.access_token}`, cookie: "a=b" } })), null);
+
+        // Bearer-authenticated cloud workspace CRUD & profile routes enforce scope, ownership, and origin rules.
+        const { NextRequest } = await import("next/server");
+        const { GET: getWorkspaces, POST: postWorkspaces, DELETE: deleteWorkspaces } = await import("../src/app/api/cloud/workspaces/route");
+        const { GET: getProfile, PATCH: patchProfile } = await import("../src/app/api/user/profile/route");
+
+        const wsId = "123e4567-e89b-12d3-a456-426614174099";
+        const workspacePayload = {
+          id: wsId,
+          name: "Linux Cloud Desk",
+          view: "chart",
+          symbol: "BTCUSDT",
+          timeframe: "5m",
+          timezone: "UTC",
+          createdAt: Date.now(),
+          chartDocuments: [],
+          expectedRevision: null,
+        };
+
+        assert.equal((await postWorkspaces(new NextRequest("https://zterminal.test/api/cloud/workspaces", {
+          method: "POST",
+          headers: { origin: "https://hostile.invalid", "content-type": "application/json" },
+          body: JSON.stringify(workspacePayload),
+        }))).status, 403);
+        assert.equal((await postWorkspaces(new NextRequest("https://zterminal.test/api/cloud/workspaces", {
+          method: "POST",
+          headers: { authorization: `Bearer ${linuxRefreshed.access_token}`, origin: "https://hostile.invalid", "content-type": "application/json" },
+          body: JSON.stringify(workspacePayload),
+        }))).status, 403);
+        assert.equal((await postWorkspaces(new NextRequest("https://zterminal.test/api/cloud/workspaces", {
+          method: "POST",
+          headers: { authorization: `Bearer ${linuxRefreshed.access_token}`, origin: "https://zterminal.test", "content-type": "application/json" },
+          body: JSON.stringify(workspacePayload),
+        }))).status, 401);
+
+        // Windows token cannot access workspace sync or profile APIs.
+        assert.equal((await getWorkspaces(new NextRequest("https://zterminal.test/api/cloud/workspaces", {
+          headers: { authorization: `Bearer ${winSession.access_token}` },
+        }))).status, 401);
+        assert.equal((await postWorkspaces(new NextRequest("https://zterminal.test/api/cloud/workspaces", {
+          method: "POST",
+          headers: { authorization: `Bearer ${winSession.access_token}`, "content-type": "application/json" },
+          body: JSON.stringify(workspacePayload),
+        }))).status, 401);
+        assert.equal((await patchProfile(new NextRequest("https://zterminal.test/api/user/profile", {
+          method: "PATCH",
+          headers: { authorization: `Bearer ${winSession.access_token}`, "content-type": "application/json" },
+          body: JSON.stringify({ name: "Should Fail" }),
+        }))).status, 401);
+
+        // Linux sync token succeeds cleanly.
+        const createdWs = await postWorkspaces(new NextRequest("https://zterminal.test/api/cloud/workspaces", {
+          method: "POST",
+          headers: { authorization: `Bearer ${linuxRefreshed.access_token}`, "content-type": "application/json" },
+          body: JSON.stringify(workspacePayload),
+        }));
+        assert.equal(createdWs.status, 201);
+
+        const listedWs = await getWorkspaces(new NextRequest("https://zterminal.test/api/cloud/workspaces?summary=1", {
+          headers: { authorization: `Bearer ${linuxRefreshed.access_token}` },
+        }));
+        assert.equal(listedWs.status, 200);
+        const listedJson = await listedWs.json();
+        assert.equal(listedJson.workspaces.length, 1);
+        assert.equal(listedJson.workspaces[0].id, wsId);
+
+        // Foreign user cannot overwrite or delete user A's workspace.
+        const otherGrant = await authorizeNative(db, "TEST-native-b", linuxReq);
+        const otherSession = await exchangeNative(db, { grant_type: "authorization_code", client_id: "zterminal-linux", code: otherGrant, code_verifier: verifier, redirect_uri: linuxReq.redirect_uri });
+        assert.equal((await postWorkspaces(new NextRequest("https://zterminal.test/api/cloud/workspaces", {
+          method: "POST",
+          headers: { authorization: `Bearer ${otherSession.access_token}`, "content-type": "application/json" },
+          body: JSON.stringify({ ...workspacePayload, name: "Hijack" }),
+        }))).status, 403);
+
+        assert.equal((await deleteWorkspaces(new NextRequest(`https://zterminal.test/api/cloud/workspaces?id=${wsId}`, {
+          method: "DELETE",
+          headers: { authorization: `Bearer ${linuxRefreshed.access_token}` },
+        }))).status, 200);
+
+        // Profile GET & PATCH work over native Bearer token while rejecting mixed Origin/Cookie headers.
+        assert.equal((await patchProfile(new NextRequest("https://zterminal.test/api/user/profile", {
+          method: "PATCH",
+          headers: { authorization: `Bearer ${linuxRefreshed.access_token}`, origin: "https://hostile.invalid", "content-type": "application/json" },
+          body: JSON.stringify({ name: "Origin Blocked" }),
+        }))).status, 403);
+        assert.equal((await patchProfile(new NextRequest("https://zterminal.test/api/user/profile", {
+          method: "PATCH",
+          headers: { authorization: `Bearer ${linuxRefreshed.access_token}`, origin: "https://zterminal.test", "content-type": "application/json" },
+          body: JSON.stringify({ name: "Origin Blocked" }),
+        }))).status, 401);
+        const patchedProfile = await patchProfile(new NextRequest("https://zterminal.test/api/user/profile", {
+          method: "PATCH",
+          headers: { authorization: `Bearer ${linuxRefreshed.access_token}`, "content-type": "application/json" },
+          body: JSON.stringify({ name: "Linux Desk User" }),
+        }));
+        assert.equal(patchedProfile.status, 200);
+        assert.equal((await patchedProfile.json()).profile.name, "Linux Desk User");
+        const fetchedProfile = await getProfile(new NextRequest("https://zterminal.test/api/user/profile", {
+          headers: { authorization: `Bearer ${linuxRefreshed.access_token}` },
+        }));
+        assert.equal(fetchedProfile.status, 200);
+        assert.equal((await fetchedProfile.json()).profile.name, "Linux Desk User");
+
         process.env.ZTERMINAL_NATIVE_AUTH_ENABLED = "0";
         assert.equal((await config(new Request(origin))).status, 503);
       } finally {

@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   try {
     const user = await nativeBrowserSession(request); if (!user) return nativeFailure(401);
     const sessions = await db.nativeDeviceSession.findMany({ where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true, name: true, createdAt: true }, take: 20 });
-    return nativeHtml(`<h1>Connected Windows devices</h1><p>${html(user.name)} · Removing a device preserves its local work.</p>${sessions.map(s => `<form method="post"><p>${html(s.name)} · connected ${html(s.createdAt.toISOString().slice(0,10))}</p><button name="session_id" value="${html(s.id)}">Remove device</button></form>`).join("")}<form method="post"><button name="session_id" value="all">Sign out everywhere</button></form>`);
+    return nativeHtml(`<h1>Connected desktop devices</h1><p>${html(user.name)} · Removing a device preserves its local work.</p>${sessions.map(s => `<form method="post"><p>${html(s.name)} · connected ${html(s.createdAt.toISOString().slice(0,10))}</p><button name="session_id" value="${html(s.id)}">Remove device</button></form>`).join("")}<form method="post"><button name="session_id" value="all">Sign out everywhere</button></form>`);
   } catch { return nativeFailure(503); }
 }
 export async function POST(request: Request) {

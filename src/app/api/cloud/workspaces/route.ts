@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cloudSyncConfigured } from "@/lib/auth";
-import { isSameOriginMutation } from "@/lib/auth-policy";
+import { extractNativeBearerToken, isSameOriginMutation } from "@/lib/auth-policy";
 import { parseCloudWorkspace } from "@/lib/workspace-payload";
 import {
   authenticatedWorkspaceOwner,
@@ -21,21 +21,26 @@ function unavailable() {
   );
 }
 
-async function ownerOrResponse() {
-  if (!cloudSyncConfigured) return { response: unavailable() } as const;
+type WorkspaceOwner = NonNullable<Awaited<ReturnType<typeof authenticatedWorkspaceOwner>>>;
+type AccessResult =
+  | { ok: false; response: NextResponse }
+  | { ok: true; owner: WorkspaceOwner };
+
+async function ownerOrResponse(request?: Request): Promise<AccessResult> {
+  if (!cloudSyncConfigured) return { ok: false, response: unavailable() };
   try {
-    const owner = await authenticatedWorkspaceOwner();
-    if (!owner) return { response: NextResponse.json({ code: "AUTH_REQUIRED", message: "Sign in with a verified Google account to access cloud workspaces." }, { status: 401 }) } as const;
-    return { owner } as const;
+    const owner = await authenticatedWorkspaceOwner(request);
+    if (!owner) return { ok: false, response: NextResponse.json({ code: "AUTH_REQUIRED", message: "Sign in with a verified Google account to access cloud workspaces." }, { status: 401 }) };
+    return { ok: true, owner };
   } catch {
-    return { response: NextResponse.json({ code: "SESSION_UNAVAILABLE", message: "Your session could not be verified. Try again shortly." }, { status: 503 }) } as const;
+    return { ok: false, response: NextResponse.json({ code: "SESSION_UNAVAILABLE", message: "Your session could not be verified. Try again shortly." }, { status: 503 }) };
   }
 }
 
 /** List only the signed-in user's named, validated cloud workspaces. */
 export async function GET(request?: NextRequest) {
-  const access = await ownerOrResponse();
-  if ("response" in access) return access.response;
+  const access = await ownerOrResponse(request);
+  if (!access.ok) return access.response;
   try {
     const params = request ? new URL(request.url).searchParams : null;
     const id = params?.get("id") ?? undefined;
@@ -53,9 +58,9 @@ export async function GET(request?: NextRequest) {
 
 /** Create/update only an owned workspace. A guessed UUID cannot cross owners. */
 export async function POST(request: NextRequest) {
-  if (!isSameOriginMutation(request)) return NextResponse.json({ code: "INVALID_ORIGIN" }, { status: 403 });
-  const access = await ownerOrResponse();
-  if ("response" in access) return access.response;
+  if (!extractNativeBearerToken(request) && !isSameOriginMutation(request)) return NextResponse.json({ code: "INVALID_ORIGIN" }, { status: 403 });
+  const access = await ownerOrResponse(request);
+  if (!access.ok) return access.response;
   const text = await request.text();
   if (text.length > 8_000_000) return NextResponse.json({ code: "WORKSPACE_TOO_LARGE" }, { status: 413 });
   let body: Record<string, unknown> | null = null;
@@ -73,9 +78,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  if (!isSameOriginMutation(request)) return NextResponse.json({ code: "INVALID_ORIGIN" }, { status: 403 });
-  const access = await ownerOrResponse();
-  if ("response" in access) return access.response;
+  if (!extractNativeBearerToken(request) && !isSameOriginMutation(request)) return NextResponse.json({ code: "INVALID_ORIGIN" }, { status: 403 });
+  const access = await ownerOrResponse(request);
+  if (!access.ok) return access.response;
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return NextResponse.json({ code: "MISSING_ID", message: "Workspace ID is required" }, { status: 400 });
   try {

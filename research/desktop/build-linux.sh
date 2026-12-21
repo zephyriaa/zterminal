@@ -10,9 +10,24 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 PKG_DIR="$STAGE_DIR/$PKG_NAME"
 mkdir -p "$PKG_DIR/app" "$REPO_ROOT/public/downloads"
 
-# Copy Python backend from local tested Linux app (or research/desktop)
-cp /home/aykhank/.local/share/zterminal-helper/app/*.py "$PKG_DIR/app/"
-cp /home/aykhank/.local/share/zterminal-helper/gui.py "$PKG_DIR/gui.py"
+# Copy Python backend directly from the repository source tree
+for module in \
+  analytics.py \
+  archive.py \
+  child.py \
+  controller.py \
+  engine.py \
+  execution_models.py \
+  process_limits.py \
+  research_analysis.py \
+  research_market.py \
+  script_inspection.py \
+  server.py \
+  validation.py \
+  zterminal.py; do
+  cp "$REPO_ROOT/research/desktop/$module" "$PKG_DIR/app/$module"
+done
+cp "$REPO_ROOT/research/desktop/gui.py" "$PKG_DIR/gui.py"
 cp "$REPO_ROOT/research/desktop/requirements.lock" "$PKG_DIR/requirements.lock"
 cp "$REPO_ROOT/research/desktop/LICENSE.txt" "$PKG_DIR/LICENSE.txt"
 cp "$REPO_ROOT/research/desktop/THIRD-PARTY-NOTICES.md" "$PKG_DIR/THIRD-PARTY-NOTICES.md"

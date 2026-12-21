@@ -9,10 +9,12 @@ import { FloatingWorkstationShell } from "@/components/terminal/floating-worksta
 import { useAuthHealth } from "@/components/auth/session-provider";
 import { flushDraftWrites } from "@/lib/local-research/drafts";
 import { copyWorkspace, type WorkspaceRecord } from "@/lib/workspaces/model";
+import type { DirectVenue } from "@/lib/market/public-data";
 import { createWorkspace, getWorkspace, migrateLegacyWorkspaces, updateWorkspace } from "@/lib/workspaces/storage";
 import { fetchCloudWorkspace } from "@/lib/workspaces/cloud";
 import { workspaceEditLock, editClosedWorkspace } from "@/lib/workspaces/edit-lock";
 import { restoreWorkspaceRuntime, workspaceRuntime, type WorkspaceRuntime, type WorkspaceSaveState } from "@/lib/workspaces/runtime";
+import { focusWorkspacesDashboard } from "@/lib/desktop/runtime";
 import { WorkspaceSessionContext } from "./session-context";
 import { WorkspaceAccount } from "./account";
 
@@ -22,7 +24,7 @@ export function WorkspaceClient({ id }: { id: string }) {
   const ownerId = (session?.user as { id?: string } | undefined)?.id ?? null;
   const [record, setRecord] = useState<WorkspaceRecord | null>(null), [runtime, setRuntime] = useState<WorkspaceRuntime | null>(null);
   const [error, setError] = useState(""), [info, setInfo] = useState(""), [editing, setEditing] = useState(false), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [retry, setRetry] = useState(0);
-  const [venue, setVenue] = useState<"gateio" | "binance">("gateio"), [missingVenue, setMissingVenue] = useState(false);
+  const [venue, setVenue] = useState<DirectVenue>("gateio"), [missingVenue, setMissingVenue] = useState(false);
   const [save, setSave] = useState<WorkspaceSaveState>({ local: "Opening…", cloud: "", pending: false, conflict: false });
   const lock = useRef<ReturnType<typeof workspaceEditLock> | null>(null), activeRuntime = useRef<WorkspaceRuntime | null>(null);
 
@@ -102,9 +104,14 @@ export function WorkspaceClient({ id }: { id: string }) {
     await updateWorkspace(id, () => remote); window.location.reload();
   };
 
-  if (loading) return <main className="ws-recovery" aria-busy="true"><h1>Opening workspace…</h1><p>Restoring its saved charts and layout.</p><Link href="/workspaces">Back to workspaces</Link></main>;
-  if (missingVenue) return <main className="ws-recovery"><h1>Restore the original venue</h1><p>This older workspace did not save a verified venue. Choose the venue you used; ZTerminal will not substitute another market.</p><label>Original venue<select value={venue} onChange={e => setVenue(e.target.value as "gateio" | "binance")}><option value="gateio">Gate USDT perpetual</option><option value="binance">Binance USDT perpetual</option></select></label><button disabled={!editing || busy} onClick={() => void action(async () => { await updateWorkspace(id, current => current ? { ...current, snapshot: { ...current.snapshot, marketProvider: venue, revision: current.snapshot.revision + 1 }, dirty: Boolean(current.ownerId) } : null); setRetry(n => n+1); })}>Open workspace</button><Link href="/workspaces">Back to workspaces</Link>{error && <p role="alert">{error}</p>}</main>;
-  if (!runtime || !record) return <main className="ws-recovery"><h1>Workspace could not be opened</h1><p role="alert">{error || "The saved snapshot is unavailable."}</p><button onClick={() => setRetry(n => n+1)}><RefreshCw size={16} />Retry</button><Link href="/workspaces">Back to workspaces</Link><WorkspaceAccount /></main>;
+  const backToWorkspaces = async () => {
+    const focused = await focusWorkspacesDashboard();
+    if (!focused) router.push("/workspaces");
+  };
+
+  if (loading) return <main className="ws-recovery" aria-busy="true"><h1>Opening workspace…</h1><p>Restoring its saved charts and layout.</p><Link href="/workspaces" onClick={e => { e.preventDefault(); void backToWorkspaces(); }}>Back to workspaces</Link></main>;
+  if (missingVenue) return <main className="ws-recovery"><h1>Restore the original venue</h1><p>This older workspace did not save a verified venue. Choose the venue you used; ZTerminal will not substitute another market.</p><label>Original venue<select value={venue} onChange={e => setVenue(e.target.value as DirectVenue)}><option value="gateio">Gate USDT perpetual</option><option value="binance">Binance USDT perpetual</option><option value="bybit">Bybit USDT perpetual</option><option value="okx">OKX USDT perpetual</option></select></label><button disabled={!editing || busy} onClick={() => void action(async () => { await updateWorkspace(id, current => current ? { ...current, snapshot: { ...current.snapshot, marketProvider: venue, revision: current.snapshot.revision + 1 }, dirty: Boolean(current.ownerId) } : null); setRetry(n => n+1); })}>Open workspace</button><Link href="/workspaces" onClick={e => { e.preventDefault(); void backToWorkspaces(); }}>Back to workspaces</Link>{error && <p role="alert">{error}</p>}</main>;
+  if (!runtime || !record) return <main className="ws-recovery"><h1>Workspace could not be opened</h1><p role="alert">{error || "The saved snapshot is unavailable."}</p><button onClick={() => setRetry(n => n+1)}><RefreshCw size={16} />Retry</button><Link href="/workspaces" onClick={e => { e.preventDefault(); void backToWorkspaces(); }}>Back to workspaces</Link><WorkspaceAccount /></main>;
 
   return <div className="ws-runtime">
     {!editing && <div className="ws-banner" role="status"><LockKeyhole size={15} /><span>Read-only · this workspace is editable in one tab at a time.</span><button disabled={busy} onClick={() => void action(async () => { runtime.pause(); await lock.current?.takeover(); window.location.reload(); })}>Take over editing</button></div>}
@@ -116,7 +123,7 @@ export function WorkspaceClient({ id }: { id: string }) {
         <DropdownMenuContent className="ws-workspace-menu" align="start" collisionPadding={8}>
           <DropdownMenuLabel><strong>{record.snapshot.name}</strong><span className="ws-save-status">{save.local}{save.cloud && ` · ${save.cloud}`}</span></DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={busy} onSelect={() => void action(async () => { await runtime.flushAll(); await flushDraftWrites(); router.push("/workspaces"); })}><ArrowLeft />Back to Workspaces</DropdownMenuItem>
+          <DropdownMenuItem disabled={busy} onSelect={() => void action(async () => { await runtime.flushAll(); await flushDraftWrites(); await backToWorkspaces(); })}><ArrowLeft />Back to Workspaces</DropdownMenuItem>
           <DropdownMenuItem disabled={busy} onSelect={() => void action(() => duplicate())}><Copy />Duplicate</DropdownMenuItem>
           {ownerId && editing && !record.ownerId && <DropdownMenuItem disabled={busy} onSelect={() => void action(async () => { await runtime.enableCloud(ownerId); setRecord((await getWorkspace(id))!); })}><CloudUpload />Save to account</DropdownMenuItem>}
           {record.ownerId && editing && <DropdownMenuItem disabled={busy || save.conflict} onSelect={() => void action(runtime.sync)}><RefreshCw />Retry sync</DropdownMenuItem>}

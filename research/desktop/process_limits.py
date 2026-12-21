@@ -1,27 +1,35 @@
-"""Windows process-tree limits, not a security sandbox."""
+"""Process-tree limits, not a security sandbox."""
 import ctypes
-from ctypes import wintypes as w
 import os
+import signal
 
+if os.name == "nt":
+    from ctypes import wintypes as w
 
-class Basic(ctypes.Structure):
-    _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
-                ("LimitFlags", w.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t),
-                ("ActiveProcessLimit", w.DWORD), ("Affinity", ctypes.c_size_t), ("PriorityClass", w.DWORD), ("SchedulingClass", w.DWORD)]
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
+                    ("LimitFlags", w.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", w.DWORD), ("Affinity", ctypes.c_size_t), ("PriorityClass", w.DWORD), ("SchedulingClass", w.DWORD)]
 
+    class IO(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_ulonglong) for name in ["ReadOperationCount", "WriteOperationCount", "OtherOperationCount", "ReadTransferCount", "WriteTransferCount", "OtherTransferCount"]]
 
-class IO(ctypes.Structure):
-    _fields_ = [(name, ctypes.c_ulonglong) for name in ["ReadOperationCount", "WriteOperationCount", "OtherOperationCount", "ReadTransferCount", "WriteTransferCount", "OtherTransferCount"]]
-
-
-class Extended(ctypes.Structure):
-    _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", IO), ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+    class Extended(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", IO), ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
 
 class JobLimits:
     def __init__(self, pid, memory_mb=2048, cpu_seconds=120):
+        self.pid = pid
+        self.memory_mb = memory_mb
+        self.cpu_seconds = cpu_seconds
+        self.handle = None
         if os.name != "nt":
-            raise RuntimeError("This private helper requires Windows x64")
+            try:
+                self.pgid = os.getpgid(pid)
+            except ProcessLookupError:
+                self.pgid = None
+            return
         self.api = ctypes.WinDLL("kernel32", use_last_error=True)
         self.api.CreateJobObjectW.argtypes = [ctypes.c_void_p, w.LPCWSTR]
         self.api.CreateJobObjectW.restype = w.HANDLE
@@ -56,6 +64,15 @@ class JobLimits:
                 self.api.CloseHandle(process)
 
     def terminate(self):
+        if os.name != "nt":
+            try:
+                if self.pgid is not None:
+                    os.killpg(self.pgid, signal.SIGKILL)
+                else:
+                    os.kill(self.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            return
         if self.handle:
             self.api.TerminateJobObject(self.handle, 1)
 

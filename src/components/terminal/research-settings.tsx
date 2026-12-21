@@ -3,6 +3,7 @@ import { useResearch } from "@/stores/research";
 import { intervalMs } from "@/lib/local-research/dataset";
 import { researchRangeIssue } from "@/lib/local-research/market-data";
 import type { ResearchConfig } from "@/lib/local-research/contracts";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 
 export function ResearchSettings({ paramsText, setParamsText, paramsError, setParamsError }: {
   paramsText: string; setParamsText: (value: string) => void; paramsError: string; setParamsError: (value: string) => void;
@@ -21,7 +22,7 @@ export function ResearchSettings({ paramsText, setParamsText, paramsError, setPa
   const profile = inspection?.profiles?.[config.exchangeProfile ?? "custom"];
   return <aside className="zt-research-settings" aria-label="Backtest settings">
     <h2>Backtest settings</h2>
-    {!modern && <p className="zt-method-note" role="status">Basic mode · Helper {state.helperVersion ?? "not connected"}. Runs use the visible manual fee/slippage/warm-up settings. <a href="/download/helper">Update Helper</a> for automatic inputs, pre-roll, dynamic impact, funding and background health checks. Drafts and archives are retained.</p>}
+    {!modern && <p className="zt-method-note" role="status">Basic mode · Helper {state.helperVersion ?? "not connected"}. Runs use the visible manual fee/slippage/warm-up settings. {IS_DESKTOP_EXPORT ? "Update Helper" : <a href="/download/helper">Update Helper</a>} for automatic inputs, pre-roll, dynamic impact, funding and background health checks. Drafts and archives are retained.</p>}
     <section className="zt-research-config"><h3>Market &amp; dates</h3><div className="zt-research-form-grid">
       <label>Venue<select value={config.provider} onChange={e => { const native = config.symbol.replace(/[\/_-]/g, ""); state.configure({ provider: e.target.value as ResearchConfig["provider"], symbol: e.target.value === "gateio" ? native.replace(/USDT$/, "_USDT") : native, exchangeProfile: "custom" }); }}><option value="gateio">Gate USDT perpetual</option><option value="binance">Binance USDⓈ-M perpetual</option></select></label>
       <label>Native symbol<input value={config.symbol} onChange={e => state.configure({ symbol: e.target.value.toUpperCase() })} /></label>

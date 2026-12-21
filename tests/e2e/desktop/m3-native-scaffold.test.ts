@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import {
+  PATHS,
+  TAURI_IPC_CONTRACT,
+  fileExists,
+  readJsonSafe,
+  readTextSafe,
+} from "./helpers";
+
+test("Worker M3 - System Tray: tray.rs implementation, menu structure, and event handling", () => {
+  const trayFile = path.join(PATHS.projectRoot, "src-tauri/src/tray.rs");
+  assert.ok(fs.existsSync(trayFile), "src-tauri/src/tray.rs must exist");
+
+  const trayCode = fs.readFileSync(trayFile, "utf-8");
+
+  // Verify function export
+  assert.ok(trayCode.includes("pub fn create_tray"), "tray.rs must export create_tray function");
+
+  // Verify menu items
+  assert.ok(trayCode.includes('"Show / Focus ZTerminal"'), "Menu must contain 'Show / Focus ZTerminal'");
+  assert.ok(trayCode.includes('"Market Feeds Status"'), "Menu must contain 'Market Feeds Status'");
+  assert.ok(trayCode.includes("PredefinedMenuItem::separator"), "Menu must contain a separator");
+  assert.ok(trayCode.includes('"Quit"'), "Menu must contain 'Quit'");
+
+  // Verify tray event handlers
+  assert.ok(trayCode.includes("TrayIconEvent::Click"), "Tray must handle TrayIconEvent::Click for toggle");
+  assert.ok(trayCode.includes("window.hide()"), "Tray click handler must toggle hide");
+  assert.ok(trayCode.includes("window.show()"), "Tray click handler must toggle show");
+  assert.ok(trayCode.includes("app.exit(0)"), "Tray menu must handle quit");
+});
+
+test("Worker M3 - System Tray: Cargo.toml enables tray-icon feature", () => {
+  assert.ok(fileExists(PATHS.tauriCargo), "src-tauri/Cargo.toml must exist");
+  const cargoContent = readTextSafe(PATHS.tauriCargo)!;
+
+  assert.ok(
+    cargoContent.includes('"tray-icon"') || cargoContent.includes("'tray-icon'"),
+    "src-tauri/Cargo.toml must enable 'tray-icon' feature on tauri dependency"
+  );
+});
+
+test("Worker M3 - IPC Commands: commands.rs implements full contract", () => {
+  assert.ok(fileExists(PATHS.tauriCommands), "src-tauri/src/commands.rs must exist");
+  const code = readTextSafe(PATHS.tauriCommands)!;
+
+  // Window control commands
+  assert.ok(code.includes("pub fn resize_window"), "commands.rs must export resize_window");
+  assert.ok(code.includes("pub fn minimize_window"), "commands.rs must export minimize_window");
+  assert.ok(code.includes("pub fn maximize_window"), "commands.rs must export maximize_window");
+  assert.ok(code.includes("pub fn close_window"), "commands.rs must export close_window");
+
+  // Dashboard and sync commands
+  assert.ok(code.includes("pub fn fetch_dashboard_data"), "commands.rs must export fetch_dashboard_data");
+  assert.ok(code.includes("pub fn trigger_sync"), "commands.rs must export trigger_sync");
+
+  // Streaming market data command
+  assert.ok(code.includes("pub fn stream_market_data"), "commands.rs must export stream_market_data");
+
+  // Backward compatibility: existing workspace commands
+  for (const legacyCmd of [
+    "list_workspaces",
+    "restore_workspace",
+    "open_workspace",
+    "create_workspace",
+    "save_workspace",
+    "import_history",
+    "load_scene",
+  ]) {
+    assert.ok(
+      code.includes(`pub fn ${legacyCmd}`),
+      `commands.rs must retain backward-compatible command ${legacyCmd}`
+    );
+  }
+
+  // Security: local window origin check preserved
+  assert.ok(code.includes("fn local_window"), "commands.rs must retain local_window security check");
+});
+
+test("Worker M3 - IPC Data Models: Serde schema compatibility with TypeScript store", () => {
+  const code = readTextSafe(PATHS.tauriCommands)!;
+
+  // Verify models exist
+  assert.ok(code.includes("pub enum SyncStatus"), "commands.rs must define SyncStatus enum");
+  assert.ok(code.includes("pub struct WorkspaceEntity"), "commands.rs must define WorkspaceEntity struct");
+  assert.ok(code.includes("pub struct StudyEntity"), "commands.rs must define StudyEntity struct");
+  assert.ok(code.includes("pub struct DashboardData"), "commands.rs must define DashboardData struct");
+  assert.ok(code.includes("pub struct SyncRegistry"), "commands.rs must define SyncRegistry struct");
+
+  // Verify camelCase rename
+  assert.ok(
+    code.includes('#[serde(rename_all = "camelCase")]'),
+    "commands.rs structs must specify camelCase rename for TypeScript alignment"
+  );
+});
+
+test("Worker M3 - Runtime Wiring: lib.rs registers tray and all IPC commands", () => {
+  assert.ok(fileExists(PATHS.tauriLib), "src-tauri/src/lib.rs must exist");
+  const libCode = readTextSafe(PATHS.tauriLib)!;
+
+  // Modules
+  assert.ok(libCode.includes("mod tray;"), "lib.rs must include mod tray");
+  assert.ok(libCode.includes("mod commands;"), "lib.rs must include mod commands");
+
+  // Tray initialization
+  assert.ok(libCode.includes("tray::create_tray"), "lib.rs must call tray::create_tray in setup");
+
+  // Command handlers
+  for (const cmd of [
+    ...TAURI_IPC_CONTRACT,
+    "list_workspaces",
+    "restore_workspace",
+    "open_workspace",
+    "create_workspace",
+    "save_workspace",
+    "import_history",
+    "load_scene",
+  ]) {
+    assert.ok(
+      libCode.includes(`commands::${cmd}`),
+      `lib.rs invoke_handler must register commands::${cmd}`
+    );
+  }
+});
+
+test("Worker M3 - Capabilities: main.json configures window controls permissions", () => {
+  assert.ok(fileExists(PATHS.tauriCapabilities), "src-tauri/capabilities/main.json must exist");
+  const cap = readJsonSafe(PATHS.tauriCapabilities);
+  assert.ok(cap, "Capabilities must be valid JSON");
+
+  assert.deepEqual(cap.windows, ["main", "workspace-*"], "Capabilities must be scoped strictly to ['main', 'workspace-*']");
+  assert.ok(cap.platforms.includes("linux"), "Capabilities must include 'linux' platform");
+
+  const expectedPermissions = [
+    "core:default",
+    "core:window:allow-minimize",
+    "core:window:allow-maximize",
+    "core:window:allow-close",
+    "core:window:allow-set-size",
+    "core:window:allow-set-focus",
+  ];
+
+  for (const perm of expectedPermissions) {
+    assert.ok(
+      cap.permissions.includes(perm),
+      `capabilities/main.json must include permission '${perm}'`
+    );
+  }
+});
+
+test("Worker M3 - Asset Assets: Tray and application icons exist in src-tauri/icons/", () => {
+  const trayIconPath = path.join(PATHS.projectRoot, "src-tauri/icons/tray.png");
+  assert.ok(fs.existsSync(trayIconPath), "src-tauri/icons/tray.png must exist");
+
+  const stat = fs.statSync(trayIconPath);
+  assert.ok(stat.size > 0, "Tray icon file must have non-zero size");
+
+  const icon32Path = path.join(PATHS.projectRoot, "src-tauri/icons/32x32.png");
+  assert.ok(fs.existsSync(icon32Path), "src-tauri/icons/32x32.png must exist");
+});

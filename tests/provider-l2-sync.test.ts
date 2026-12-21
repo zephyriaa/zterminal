@@ -9,14 +9,20 @@ function harness(provider: "bybit" | "coinbase", symbol: string) {
   return { instance, events };
 }
 
-test("Bybit L2 snapshot, delta, duplicate and gap handling", () => {
+test("Bybit L2 snapshot, sparse delta, duplicate and reset handling", () => {
   const { instance, events } = harness("bybit", "BTCUSDT");
-  instance.handleBybitMessage({ topic: "orderbook.50.BTCUSDT", type: "snapshot", data: { s: "BTCUSDT", u: 10, b: [["100", "2"]], a: [["101", "3"]] } });
-  instance.handleBybitMessage({ topic: "orderbook.50.BTCUSDT", type: "delta", data: { s: "BTCUSDT", u: 11, b: [["100", "1"]], a: [] } });
-  instance.handleBybitMessage({ topic: "orderbook.50.BTCUSDT", type: "delta", data: { s: "BTCUSDT", u: 11, b: [["100", "9"]], a: [] } });
+  instance.handleBybitMessage({ topic: "orderbook.50.BTCUSDT", type: "snapshot", data: { s: "BTCUSDT", u: 10, seq: 100, b: [["100", "2"]], a: [["101", "3"]] } });
+  instance.handleBybitMessage({ topic: "orderbook.50.BTCUSDT", type: "delta", data: { s: "BTCUSDT", u: 11, seq: 101, b: [["100", "1"]], a: [] } });
+  instance.handleBybitMessage({ topic: "orderbook.50.BTCUSDT", type: "delta", data: { s: "BTCUSDT", u: 11, seq: 101, b: [["100", "9"]], a: [] } });
   assert.equal(events.at(-1).levels.find((l: any) => l.price === 100).size, 1);
-  instance.handleBybitMessage({ topic: "orderbook.50.BTCUSDT", type: "delta", data: { s: "BTCUSDT", u: 13, b: [], a: [] } });
-  assert.equal(events.length, 2);
+  // Bybit orderbook.50 conflates sparse updates where u advances by > 1.
+  instance.handleBybitMessage({ topic: "orderbook.50.BTCUSDT", type: "delta", data: { s: "BTCUSDT", u: 13, seq: 105, b: [["100", "4"]], a: [] } });
+  assert.equal(events.length, 3);
+  assert.equal(events.at(-1).levels.find((l: any) => l.price === 100).size, 4);
+  assert.equal(instance.bybitBooks.get("BTCUSDT").valid, true);
+  // Bybit u === 1 indicates an upstream reset and invalidates the book.
+  instance.handleBybitMessage({ topic: "orderbook.50.BTCUSDT", type: "delta", data: { s: "BTCUSDT", u: 1, seq: 106, b: [], a: [] } });
+  assert.equal(events.length, 3);
   assert.equal(instance.bybitBooks.get("BTCUSDT").valid, false);
 });
 

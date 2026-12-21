@@ -1,13 +1,15 @@
 "use client";
 
 import { TIMEFRAME_SECONDS, type BarsResult, type ContractMetadata, type Timeframe } from "./types";
-import { registerRuntimeContracts } from "./contracts";
+import { getContract, registerRuntimeContracts } from "./contracts";
 import { normalizeGateioSymbol } from "./gateio";
 import { chartHistoryRange, normalizeChartBars } from "./chart-data";
 import { alignToTimeframe } from "./session";
 import { cachedChartHistory, cacheChartHistory } from "./bar-cache";
 import { fetchPublicBars, DIRECT_VENUES, type DirectVenue } from "./public-data";
+import { generateBars } from "./mock-provider";
 import { FREE_TIER_CONFIG } from "../config/free-tier-policy";
+import { IS_DESKTOP_EXPORT, isTauriRuntime } from "../desktop/runtime";
 
 const memoryCache = new Map<string, { expiresAt: number; result: BarsResult }>();
 const inFlightRequests = new Map<string, Promise<BarsResult>>();
@@ -33,6 +35,41 @@ export async function fetchBarsDeduplicated(
   if (!pending) {
     pending = (async (): Promise<BarsResult> => {
       try {
+        if (typeof window !== "undefined" && provider === "mock" && (IS_DESKTOP_EXPORT || isTauriRuntime())) {
+          const symbolUpper = symbol.toUpperCase();
+          const contract = getContract(symbolUpper);
+          const range = chartHistoryRange(toMs, barsCount, timeframe);
+          const bars = normalizeChartBars(generateBars(symbolUpper, timeframe, range.from, range.lastOpen));
+          const retrievedAt = Date.now();
+          const interval = TIMEFRAME_SECONDS[timeframe] * 1000;
+          const result: BarsResult = {
+            symbol: symbolUpper,
+            canonicalSymbol: contract.product === "perpetual" ? `${contract.root}${contract.currency}` : contract.symbol,
+            nativeSymbol: contract.symbol,
+            timeframe,
+            selectedProvider: "mock",
+            effectiveProvider: "mock",
+            environment: "simulation",
+            dataStatus: "SIMULATED",
+            contract: { ...contract, verified: false },
+            retrievedAt,
+            sourceTimestamp: bars.at(-1)?.t ?? null,
+            timestampUnit: "ms",
+            integrity: "simulated",
+            reason: "Explicit simulation selected",
+            cache: "network",
+            requestedFrom: range.from,
+            requestedTo: toMs,
+            requestedCount: barsCount,
+            gapCount: 0,
+            hasOpenCandle: range.lastOpen + interval > retrievedAt,
+            volumeUnit: "simulated",
+            bars,
+          };
+          memoryCache.set(key, { expiresAt: Date.now() + FREE_TIER_CONFIG.client.barsMemoryCacheTtlMs, result });
+          if (memoryCache.size > 50) memoryCache.delete(memoryCache.keys().next().value!);
+          return result;
+        }
         if (typeof window !== "undefined" && process.env.NEXT_PUBLIC_MARKET_TRANSPORT !== "gateway" && (DIRECT_VENUES as readonly string[]).includes(provider)) {
           let result: BarsResult;
           try {

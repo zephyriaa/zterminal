@@ -4,8 +4,10 @@ export class HelperError extends Error {
   constructor(message: string, public code: "unavailable" | "permission_denied" | "unpaired" | "invalid_code" | "incompatible" | "request_failed", public diagnostic?: Diagnostic) { super(message); }
 }
 const RETIRED_TOKEN_KEY = "zterminal.local-research.token.v1";
+const SUPPORTED_HELPER_PLATFORMS = ["windows-x64", "linux-x64"] as const;
 let memoryToken: string | null = null;
 function token() { return memoryToken; }
+export function hasHelperToken(): boolean { return Boolean(memoryToken); }
 /** Pairing grants only this browser session. Persistent localStorage tokens are retired. */
 export function forgetHelper() { memoryToken = null; }
 if (typeof window !== "undefined") {
@@ -21,7 +23,7 @@ export async function helperRequest<T>(path: string, method = "GET", body?: unkn
       const permission = await navigator.permissions.query({ name: "local-network-access" as PermissionName });
       if (permission.state === "denied") throw new HelperError("Local network access is denied. Allow it for this site in browser permissions, then reconnect.", "permission_denied");
     } catch (permissionError) { if (permissionError instanceof HelperError) throw permissionError; }
-    throw new HelperError("Cannot reach the local helper. Start ZTerminal Research Helper on this Windows computer. If it is running, check this site's local network permission.", "unavailable");
+    throw new HelperError("Cannot reach the local helper. Start ZTerminal Research Helper on this computer. If it is running, check this site's local network permission.", "unavailable");
   }
   const payload = await response.json().catch(() => ({})) as { error?: string; diagnostic?: Diagnostic };
   if (!response.ok) {
@@ -33,7 +35,7 @@ export async function helperRequest<T>(path: string, method = "GET", body?: unkn
 }
 export async function capabilities() {
   const caps = await helperRequest<{ protocol: number; version: string; platform: string; activeJob: string | null; features?: string[]; researchSchemas?: number[] }>("capabilities");
-  if (!caps || caps.protocol !== RESEARCH_PROTOCOL || caps.platform !== "windows-x64" || typeof caps.version !== "string" || !caps.version.trim() || caps.activeJob != null && typeof caps.activeJob !== "string") throw new HelperError("This helper does not provide compatible Windows x64 capabilities. Install the matching private preview and reconnect.", "incompatible");
+  if (!caps || caps.protocol !== RESEARCH_PROTOCOL || !(SUPPORTED_HELPER_PLATFORMS as readonly string[]).includes(caps.platform) || typeof caps.version !== "string" || !caps.version.trim() || caps.activeJob != null && typeof caps.activeJob !== "string") throw new HelperError("This helper does not provide compatible capabilities. Install the matching private preview and reconnect.", "incompatible");
   return caps;
 }
 export async function pairHelper(code: string) {

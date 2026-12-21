@@ -8,7 +8,15 @@ import time
 
 def atomic(path, value):
     temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value, allow_nan=False, ensure_ascii=False), encoding="utf-8")
+    encoded = json.dumps(value, allow_nan=False, ensure_ascii=False).encode("utf-8")
+    if os.name != "nt":
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(temporary, flags, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            handle.write(encoded)
+    else:
+        temporary.write_bytes(encoded)
     # On Windows the controller's short read can hold a handle without delete
     # sharing. Keep the previous complete JSON visible while that reader closes.
     deadline = time.monotonic() + .5

@@ -1,5 +1,7 @@
 import { verifiedServerSession } from "@/server/auth-session";
 import { db } from "@/lib/db";
+import { extractNativeBearerToken } from "@/lib/auth-policy";
+import { nativeSyncIdentity } from "@/lib/native-auth";
 import { workspaceChartDocuments } from "@/lib/chart/workspace-snapshot";
 import { type WorkspacePayload } from "@/lib/workspace-payload";
 export { workspacePayloadSchema } from "@/lib/workspace-payload";
@@ -16,11 +18,29 @@ export class WorkspaceAccessError extends Error {
   }
 }
 
-export async function authenticatedWorkspaceOwner() {
+export async function resolveAuthenticatedUser(request?: Request) {
+  const authHeader = request?.headers.get("authorization");
+  if (authHeader && /^Bearer\s+/i.test(authHeader)) {
+    if (!request) return null;
+    const token = extractNativeBearerToken(request);
+    if (!token) return null;
+    try {
+      const identity = await nativeSyncIdentity(db, token);
+      const user = await db.user.findUnique({ where: { id: identity.user.id } });
+      return user ? { user, viaNativeBearer: true } : null;
+    } catch {
+      return null;
+    }
+  }
   const session = await verifiedServerSession();
   const userId = (session?.user as { id?: string } | undefined)?.id;
   if (!userId) return null;
-  return db.user.findUnique({ where: { id: userId } });
+  const user = await db.user.findUnique({ where: { id: userId } });
+  return user ? { user, viaNativeBearer: false } : null;
+}
+
+export async function authenticatedWorkspaceOwner(request?: Request) {
+  return (await resolveAuthenticatedUser(request))?.user ?? null;
 }
 
 function serializeSnapshot(payload: WorkspacePayload) {

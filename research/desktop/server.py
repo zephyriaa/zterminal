@@ -22,13 +22,23 @@ from execution_models import PROFILES
 import research_market
 
 PORT = 47321
-ORIGINS = frozenset(["https://zterminal.dpdns.org", "https://zterminal-web.zephyria-inc.workers.dev", "http://localhost:3000", "http://127.0.0.1:3000", "http://127.0.0.1:3100"])
+ORIGINS = frozenset([
+    "https://zterminal.dpdns.org",
+    "https://zterminal-web.zephyria-inc.workers.dev",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:3100",
+    "tauri://localhost",
+    "http://tauri.localhost",
+])
 
 
 class Service:
     def __init__(self, root, origins=ORIGINS):
         self.root, self.origins = Path(root), origins
         self.root.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            os.chmod(self.root, 0o700)
         self.archive = Archive(self.root / "research.sqlite3")
         self.controller = Controller(self.archive, self.root / "jobs")
         self.pair_lock = threading.RLock()
@@ -88,7 +98,7 @@ class Service:
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False
+    allow_reuse_address = os.name != "nt"
     request_queue_size = 8
 
     def server_bind(self):
@@ -197,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.payload() if method == "POST" else {}
             identifier = parts[2] if len(parts) >= 3 else None
             if method == "GET" and route == "capabilities":
-                return self.respond(200, {"protocol": 1, "version": "1.2.0-preview.1", "features": ["synthetic_next_open_v2", "research_analyses_v1", "indicator_dataset_v2", "script_inspection_v1", "local_market_data_v1", "adaptive_execution_v1", "strategy_health_v1"], "researchSchemas": [1, 2], "platform": "windows-x64", "scope": "local-research", "python": platform.python_version(), "sdk": "1.0.0", "engine": ENGINE_VERSION, "vectorbt": "0.28.1", "activeJob": service.controller.active["id"] if service.controller.active else None, "execution": "local-user-permissions", "maxBars": 100000})
+                return self.respond(200, {"protocol": 1, "version": "1.2.0-preview.1", "features": ["synthetic_next_open_v2", "research_analyses_v1", "indicator_dataset_v2", "script_inspection_v1", "local_market_data_v1", "adaptive_execution_v1", "strategy_health_v1"], "researchSchemas": [1, 2], "platform": "windows-x64" if os.name == "nt" else "linux-x64", "scope": "local-research", "python": platform.python_version(), "sdk": "1.0.0", "engine": ENGINE_VERSION, "vectorbt": "0.28.1", "activeJob": service.controller.active["id"] if service.controller.active else None, "execution": "local-user-permissions", "maxBars": 100000})
             if method == "POST" and route == "pair":
                 return self.respond(200, service.pair(origin, body.get("code")))
             if method == "POST" and route == "datasets":
@@ -287,13 +297,19 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch("DELETE")
 
 
+def _default_data_dir():
+    if os.name == "nt":
+        return str(Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ZTerminal" / "ResearchPreview")
+    return str(Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))) / "zterminal-helper" / "data")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data-dir", default=str(Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ZTerminal" / "ResearchPreview"))
+    parser.add_argument("--data-dir", default=_default_data_dir())
     parser.add_argument("--launcher", action="store_true")
     args = parser.parse_args()
-    if os.name != "nt" or platform.machine().lower() not in ("amd64", "x86_64"):
-        raise RuntimeError("Private preview requires Windows x64")
+    if os.name not in ("nt", "posix") or platform.machine().lower() not in ("amd64", "x86_64", "aarch64"):
+        raise RuntimeError(f"Unsupported platform: {os.name}/{platform.machine()}")
     # Acquire the exclusive listening port before touching archives or pairing metadata.
     server = Server(("127.0.0.1", PORT), None)
     service = server.service = Service(args.data_dir)
@@ -308,8 +324,22 @@ def main():
                 # The pipe closes even if the visible launcher crashes or is killed.
                 server.shutdown()
         threading.Thread(target=commands, daemon=True).start()
+    else:
+        print(f"ZTerminal Research Helper listening on http://127.0.0.1:{PORT}", flush=True)
+        print(f"Data directory: {args.data_dir}", flush=True)
+        print(f"Pairing code: {service.code}  (expires in 10 minutes)", flush=True)
+        if sys.stdin and sys.stdin.isatty():
+            print("Type 'n' + Enter for a new pairing code, or Ctrl+C to stop.", flush=True)
+            def interactive_commands():
+                for line in sys.stdin:
+                    if line.strip().lower() in ("n", "new", "new-code"):
+                        service.new_code()
+                        print(f"New pairing code: {service.code}  (expires in 10 minutes)", flush=True)
+            threading.Thread(target=interactive_commands, daemon=True).start()
     try:
         server.serve_forever(poll_interval=.2)
+    except KeyboardInterrupt:
+        pass
     finally:
         if service.controller.active:
             service.controller.cancel(service.controller.active["id"])
