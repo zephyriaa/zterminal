@@ -11,7 +11,7 @@ import { fetchPublicInstrument, publicFetch } from "./public-data";
 import type { DataStatus, DepthEvent, DepthLevel, DerivativesEvent, FeedHealth, LiquidationEvent, QuoteEvent, TradeEvent } from "./types";
 
 export type StreamEvent = TradeEvent | QuoteEvent | DepthEvent | DerivativesEvent | LiquidationEvent;
-export type StreamProvider = "binance" | "gateio" | "bybit" | "coinbase" | "okx";
+export type StreamProvider = "binance" | "gateio" | "bybit" | "coinbase" | "okx" | "hyperliquid";
 
 export interface StreamState {
   state: string;
@@ -33,6 +33,7 @@ const ENDPOINTS: Record<StreamProvider, string> = {
   bybit: "wss://stream.bybit.com/v5/public/linear",
   coinbase: "wss://advanced-trade-ws.coinbase.com",
   okx: "wss://ws.okx.com/ws/v5/public",
+  hyperliquid: "wss://api.hyperliquid.xyz/ws",
 };
 
 const BINANCE_REST_DEPTH_URL =
@@ -53,6 +54,11 @@ export function normalizeSymbolForProvider(symbol: string, provider: StreamProvi
   if (provider === "coinbase") {
     const clean = trimmed.replace(/[^A-Z0-9_-]/g, "");
     return clean.includes("-") ? clean : `${clean.replace(/USD[T]?$/, "")}-USD`;
+  }
+  if (provider === "hyperliquid") {
+    const tail = trimmed.includes(":") ? trimmed.slice(trimmed.lastIndexOf(":") + 1) : trimmed;
+    const stripped = tail.replace(/_PERP|-PERP|-SWAP|_SWAP/g, "").replace(/[_-]/g, "");
+    return stripped.replace(/(USDT|USDC|USD)$/, "") || stripped;
   }
   const clean = trimmed.replace(/[^A-Z0-9_]/g, "");
   switch (provider) {
@@ -373,6 +379,10 @@ export class PublicMarketDataProvider {
           try {
             this.socket.send(JSON.stringify({ op: "ping" }));
           } catch {}
+        } else if (this.provider === "hyperliquid") {
+          try {
+            this.socket.send(JSON.stringify({ method: "ping" }));
+          } catch {}
         }
         if (this.listeners.size > 0 && now - this.lastMessageAt > 20_000) {
           this.announce("stale", "STALE", "No market frames received for 20s; triggering resync");
@@ -524,6 +534,11 @@ export class PublicMarketDataProvider {
           ],
         })
       );
+    } else if (this.provider === "hyperliquid") {
+      const method = action === "SUBSCRIBE" ? "subscribe" : "unsubscribe";
+      for (const type of ["trades", "l2Book", "activeAssetCtx"]) {
+        this.socket.send(JSON.stringify({ method, subscription: { type, coin: symbol } }));
+      }
     }
   }
 
@@ -744,11 +759,72 @@ export class PublicMarketDataProvider {
         this.handleCoinbaseMessage(message);
       } else if (this.provider === "okx") {
         this.handleOkxMessage(message);
+      } else if (this.provider === "hyperliquid") {
+        this.handleHyperliquidMessage(message);
       }
     } catch (error) {
       // Exchanges occasionally send control/error frames with missing numeric fields.
       // Ignore only those malformed frames; a valid stream must remain connected.
       if (!String(error).includes("Invalid numeric value")) throw error;
+    }
+  }
+
+  private handleHyperliquidMessage(raw: Record<string, unknown>) {
+    const channel = String(raw.channel ?? "");
+    if (channel === "trades" && Array.isArray(raw.data)) {
+      for (const item of raw.data as Record<string, unknown>[]) {
+        const symbol = String(item.coin ?? "").toUpperCase();
+        const price = Number(item.px);
+        const quantity = Number(item.sz);
+        const timestamp = Number(item.time) || Date.now();
+        if (!symbol || !Number.isFinite(price) || price <= 0 || !Number.isFinite(quantity) || quantity <= 0) continue;
+        this.emit(symbol, {
+          type: "trade",
+          provider: "hyperliquid",
+          environment: "live",
+          symbol,
+          exchange: "HYPERLIQUID",
+          timestamp,
+          sequence: this.nextTradeSequence("hyperliquid", symbol),
+          price,
+          quantity,
+          side: String(item.side ?? "").toUpperCase() === "A" ? "sell" : "buy",
+          quantityUnit: "base",
+        });
+      }
+      return;
+    }
+    if (channel === "l2Book" && raw.data && typeof raw.data === "object") {
+      const data = raw.data as { coin?: string; time?: number; levels?: [{ px: string; sz: string }[], { px: string; sz: string }[]] };
+      const symbol = String(data.coin ?? "").toUpperCase();
+      if (!symbol || !Array.isArray(data.levels) || data.levels.length < 2) return;
+      const bids = (data.levels[0] ?? []).map(l => ({ side: "buy" as const, price: Number(l.px), size: Number(l.sz) })).filter(l => l.price > 0 && l.size > 0);
+      const asks = (data.levels[1] ?? []).map(l => ({ side: "sell" as const, price: Number(l.px), size: Number(l.sz) })).filter(l => l.price > 0 && l.size > 0);
+      if (!bids.length || !asks.length || bids[0].price >= asks[0].price) return;
+      const timestamp = Number(data.time) || Date.now();
+      const sequence = this.nextTradeSequence("hyperliquid", symbol);
+      this.emit(symbol, { type: "depth", provider: "hyperliquid", environment: "live", symbol, exchange: "HYPERLIQUID", timestamp, sequence, levels: [...bids, ...asks] });
+      this.emit(symbol, { type: "quote", provider: "hyperliquid", environment: "live", symbol, exchange: "HYPERLIQUID", timestamp, sequence, bid: bids[0].price, bidSize: bids[0].size, ask: asks[0].price, askSize: asks[0].size });
+      return;
+    }
+    if (channel === "activeAssetCtx" && raw.data && typeof raw.data === "object") {
+      const data = raw.data as { coin?: string; ctx?: Record<string, unknown> };
+      const symbol = String(data.coin ?? "").toUpperCase();
+      const ctx = data.ctx;
+      if (!symbol || !ctx) return;
+      this.emit(symbol, {
+        type: "derivatives",
+        provider: "hyperliquid",
+        environment: "live",
+        symbol,
+        exchange: "HYPERLIQUID",
+        timestamp: Date.now(),
+        markPrice: Number.isFinite(Number(ctx.markPx)) ? Number(ctx.markPx) : undefined,
+        indexPrice: Number.isFinite(Number(ctx.oraclePx)) ? Number(ctx.oraclePx) : undefined,
+        fundingRate: Number.isFinite(Number(ctx.funding)) ? Number(ctx.funding) : undefined,
+        openInterest: Number.isFinite(Number(ctx.openInterest)) ? Number(ctx.openInterest) : undefined,
+        openInterestStatus: Number.isFinite(Number(ctx.openInterest)) ? "live" : undefined,
+      });
     }
   }
 

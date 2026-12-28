@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Columns2,
   Grid2X2,
@@ -9,7 +9,9 @@ import {
   Rows2,
 } from "lucide-react";
 import {
+  nextLinkGroup,
   useMultiChart,
+  type ChartLinkGroup,
   type MultiChartLayout,
   type ChartPaneConfig,
 } from "@/stores/multi-chart";
@@ -102,17 +104,47 @@ interface MultiChartGridProps {
   overlays?: ChartOverlayInstance[];
 }
 
+const LINK_GROUP_COLORS: Record<ChartLinkGroup, string> = {
+  none: "bg-slate-600/70",
+  blue: "bg-sky-400",
+  violet: "bg-[#a78bfa]",
+  emerald: "bg-emerald-400",
+  amber: "bg-amber-400",
+};
+
 export function MultiChartGrid(props: MultiChartGridProps) {
   const [objectsOpen, setObjectsOpen] = useState(false);
+  const [syncedTimes, setSyncedTimes] = useState<Record<string, number>>({});
   const {
     layout,
     setLayout,
     activePaneIndex,
     setActivePaneIndex,
+    syncCrosshairs,
+    syncSymbol,
+    syncTimeframe,
+    toggleSyncCrosshairs,
+    toggleSyncSymbol,
+    toggleSyncTimeframe,
     panes,
     setPaneSymbol,
     setPaneTimeframe,
+    setPaneLinkGroup,
   } = useMultiChart();
+
+  useEffect(() => {
+    if (!syncCrosshairs) {
+      setSyncedTimes({});
+      return;
+    }
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ sourcePaneId?: string; group?: string; time?: number }>).detail;
+      if (!detail?.group || detail.group === "none" || !detail.time) return;
+      setSyncedTimes((prev) => ({ ...prev, [detail.group!]: detail.time! }));
+    };
+    window.addEventListener("zterminal:crosshair-sync", handler);
+    return () => window.removeEventListener("zterminal:crosshair-sync", handler);
+  }, [syncCrosshairs]);
 
   // Secondary indicators (clean view without heavy python studies)
   const secondaryIndicators: ChartIndicators = useMemo(
@@ -231,14 +263,30 @@ export function MultiChartGrid(props: MultiChartGridProps) {
         )}
       >
         <div className="flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8]" />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPaneLinkGroup(index, nextLinkGroup(pane.linkGroup));
+            }}
+            className="flex items-center gap-1 rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 text-[9px] uppercase text-muted-foreground hover:border-white/25 hover:text-foreground"
+            aria-label={`Link group ${pane.linkGroup} for pane ${index + 1}. Click to cycle`}
+            title={`Link group: ${pane.linkGroup} (click to cycle)`}
+          >
+            <span className={cn("h-2 w-2 rounded-full", LINK_GROUP_COLORS[pane.linkGroup])} />
+            <span>{pane.linkGroup === "none" ? "UNLINK" : pane.linkGroup}</span>
+          </button>
           {/* Symbol selector */}
           <select
             value={currentSymbol}
             disabled={isPrimary && props.archivedBars !== undefined}
             onChange={(e) => {
-              if (isPrimary) useWorkspace.getState().setSymbol(e.target.value);
-              setPaneSymbol(index, e.target.value);
+              const nextSym = e.target.value;
+              setPaneSymbol(index, nextSym);
+              const updated = useMultiChart.getState().panes[0];
+              if (isPrimary || updated?.symbol === nextSym) {
+                useWorkspace.getState().setSymbol(nextSym);
+              }
             }}
             className="bg-[#1f2937] text-white rounded px-1.5 py-0.5 text-[10px] font-bold border border-[#374151] focus:outline-none focus:border-[#38bdf8]"
           >
@@ -257,8 +305,11 @@ export function MultiChartGrid(props: MultiChartGridProps) {
                 type="button"
                 disabled={isPrimary && props.archivedBars !== undefined}
                 onClick={() => {
-                  if (isPrimary) useWorkspace.getState().setTimeframe(tf.value);
                   setPaneTimeframe(index, tf.value);
+                  const updated = useMultiChart.getState().panes[0];
+                  if (isPrimary || updated?.timeframe === tf.value) {
+                    useWorkspace.getState().setTimeframe(tf.value);
+                  }
                 }}
                 className={cn(
                   "px-1 py-0.2 rounded text-[9.5px]",
@@ -273,7 +324,12 @@ export function MultiChartGrid(props: MultiChartGridProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          {syncCrosshairs && pane.linkGroup !== "none" && syncedTimes[pane.linkGroup] && (
+            <span className="rounded bg-[#a78bfa]/15 px-1.5 py-0.5 font-mono-num text-[9px] text-[#c4b5fd]">
+              {new Date(syncedTimes[pane.linkGroup]).toLocaleTimeString()}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setLayout("1")}
@@ -309,6 +365,8 @@ export function MultiChartGrid(props: MultiChartGridProps) {
             <div className="zt-chart-stage h-full w-full relative" data-drawing-chart="primary">
               <DrawingToolbar tool={props.drawingTool} magnet={props.magnetMode} onTool={props.onDrawingTool} onMagnet={props.onMagnetMode} onClear={props.onClearDrawings} persistent={props.persistentDrawing} onPersistent={props.onPersistentDrawing} onUndo={props.onUndoDrawings} onRedo={props.onRedoDrawings} canUndo={props.canUndoDrawings} canRedo={props.canRedoDrawings} onObjects={() => setObjectsOpen(value => !value)} />
               <TerminalChart
+                paneId={pane.id}
+                linkGroup={pane.linkGroup}
                 drawingScopeKey={props.drawingScopeKey}
                 captureActive={activePaneIndex === 0}
                 symbol={props.primarySymbol}
@@ -354,7 +412,46 @@ export function MultiChartGrid(props: MultiChartGridProps) {
 
   // Render multi-pane layouts
   return (
-    <div className="h-full w-full overflow-hidden bg-[#07090d] p-1">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[#07090d] p-1">
+      <div className="mb-1 flex shrink-0 items-center justify-between rounded border border-white/[0.06] bg-[#0b0e18] px-2 py-1 text-[10px]">
+        <span className="font-mono uppercase tracking-wider text-muted-foreground">Multi-Chart Sync</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={toggleSyncSymbol}
+            aria-pressed={syncSymbol}
+            className={cn(
+              "rounded border px-2 py-0.5 font-medium transition-colors",
+              syncSymbol ? "border-[#a78bfa]/50 bg-[#a78bfa]/20 text-[#e4dcff]" : "border-white/10 text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Sync Symbol
+          </button>
+          <button
+            type="button"
+            onClick={toggleSyncTimeframe}
+            aria-pressed={syncTimeframe}
+            className={cn(
+              "rounded border px-2 py-0.5 font-medium transition-colors",
+              syncTimeframe ? "border-[#a78bfa]/50 bg-[#a78bfa]/20 text-[#e4dcff]" : "border-white/10 text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Sync TF
+          </button>
+          <button
+            type="button"
+            onClick={toggleSyncCrosshairs}
+            aria-pressed={syncCrosshairs}
+            className={cn(
+              "rounded border px-2 py-0.5 font-medium transition-colors",
+              syncCrosshairs ? "border-[#a78bfa]/50 bg-[#a78bfa]/20 text-[#e4dcff]" : "border-white/10 text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Sync Crosshair
+          </button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1">
       {layout === "2h" && (
         <div className="grid grid-cols-2 h-full w-full gap-1">
           {renderPaneBody(0)}
@@ -387,6 +484,7 @@ export function MultiChartGrid(props: MultiChartGridProps) {
           {renderPaneBody(3)}
         </div>
       )}
+      </div>
     </div>
   );
 }

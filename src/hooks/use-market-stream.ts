@@ -93,9 +93,9 @@ function releaseSocket() {
   latestGatewayState = { state: "connecting", dataStatus: "DISCONNECTED" };
 }
 
-function usesDirectStream(provider: ProviderId): provider is DirectVenue {
+function usesDirectStream(provider: ProviderId): provider is DirectVenue | "hyperliquid" {
   if (process.env.NEXT_PUBLIC_MARKET_TRANSPORT === "gateway") return false;
-  if (provider === "gateio" || provider === "binance") return true;
+  if (provider === "gateio" || provider === "binance" || provider === "hyperliquid") return true;
   // In browsers / Tauri webviews without an explicit gateway URL, route all 4 perpetual DIRECT_VENUES directly.
   // Preserves Node.js gateway unit tests (tests/bybit-gateway.test.ts, tests/bybit-feed-status.test.ts) where window is undefined or NEXT_PUBLIC_MARKET_GATEWAY_URL is set.
   return (
@@ -105,7 +105,7 @@ function usesDirectStream(provider: ProviderId): provider is DirectVenue {
   );
 }
 
-export function shouldUseDesktopMarketStream(provider: ProviderId): provider is DirectVenue {
+export function shouldUseDesktopMarketStream(provider: ProviderId): provider is DirectVenue | "hyperliquid" {
   return isTauriRuntime() && usesDirectStream(provider);
 }
 

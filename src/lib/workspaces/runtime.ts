@@ -31,7 +31,10 @@ export async function restoreWorkspaceRuntime(record: WorkspaceRecord) {
   useWorkspace.setState({ activeWorkspaceId: s.id, marketProvider: s.marketProvider, symbol: s.symbol, timeframe: s.timeframe, timezone: s.timezone, activeView: s.view, sidebarCollapsed: s.sidebarCollapsed, layoutLocked: s.layoutLocked, workspaces: [], cloudWorkspaces: [], cloudAuthenticated: false });
   useChartDocuments.setState({ documents: Object.fromEntries(documents.map(d => [d.id, d])), workspaceOwners: {}, drawingHistory: {} });
   useStudies.setState({ instances: studies });
-  useMultiChart.setState(s.multiChart);
+  useMultiChart.setState({
+    ...s.multiChart,
+    panes: s.multiChart.panes.map((pane) => ({ ...pane, linkGroup: "none" })),
+  });
   await Promise.all([useWorkspace.persist.rehydrate(), useChartDocuments.persist.rehydrate(), useStudies.persist.rehydrate(), useMultiChart.persist.rehydrate()]);
   await recoverResearchDrafts();
   const config = s.research ? s.research.config as unknown as ResearchConfig : defaultResearchConfig();

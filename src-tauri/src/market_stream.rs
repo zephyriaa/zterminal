@@ -680,6 +680,7 @@ impl VenueStreamDecoder {
             "gateio" => self.decode_gate(&val),
             "bybit" => self.decode_bybit(&val),
             "okx" => self.decode_okx(&val),
+            "hyperliquid" => self.decode_hyperliquid(&val),
             other => Err(format!("Unsupported venue '{other}'")),
         }
     }
@@ -1269,6 +1270,100 @@ impl VenueStreamDecoder {
         }
         Ok(frames)
     }
+
+    fn decode_hyperliquid(&mut self, val: &serde_json::Value) -> Result<Vec<MarketStreamFrame>, String> {
+        let channel = val
+            .get("channel")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let mut frames = Vec::new();
+        match channel {
+            "pong" | "subscriptionResponse" => {}
+            "trades" => {
+                if let Some(items) = val.get("data").and_then(serde_json::Value::as_array) {
+                    for item in items {
+                        let Some(price) = item.get("px").and_then(json_as_f64) else {
+                            continue;
+                        };
+                        let Some(qty) = item.get("sz").and_then(json_as_f64) else {
+                            continue;
+                        };
+                        let ts_ms = item
+                            .get("time")
+                            .and_then(json_as_u64)
+                            .unwrap_or_else(|| epoch_secs() * 1_000);
+                        // Hyperliquid side "A" = sell aggressor (buyer is maker), "B" = buy aggressor.
+                        let is_buyer_maker = item
+                            .get("side")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|s| s.eq_ignore_ascii_case("A"));
+                        self.emit_trade_and_bars(price, qty, is_buyer_maker, ts_ms, &mut frames);
+                    }
+                }
+            }
+            "l2Book" => {
+                let data = val.get("data").unwrap_or(&serde_json::Value::Null);
+                let levels = data.get("levels").and_then(serde_json::Value::as_array);
+                if let Some(sides) = levels {
+                    if sides.len() >= 2 {
+                        self.book.clear();
+                        if let Some(bids) = sides[0].as_array() {
+                            for lvl in bids {
+                                if let (Some(px), Some(sz)) = (
+                                    lvl.get("px").and_then(json_as_f64),
+                                    lvl.get("sz").and_then(json_as_f64),
+                                ) {
+                                    self.book.apply_bid(px, sz);
+                                }
+                            }
+                        }
+                        if let Some(asks) = sides[1].as_array() {
+                            for lvl in asks {
+                                if let (Some(px), Some(sz)) = (
+                                    lvl.get("px").and_then(json_as_f64),
+                                    lvl.get("sz").and_then(json_as_f64),
+                                ) {
+                                    self.book.apply_ask(px, sz);
+                                }
+                            }
+                        }
+                        if !self.book.is_crossed() {
+                            self.book_ready = true;
+                            let (bids, asks) = self.book.snapshot();
+                            let ts_ms = data
+                                .get("time")
+                                .and_then(json_as_u64)
+                                .unwrap_or_else(|| epoch_secs() * 1_000);
+                            frames.push(MarketStreamFrame::Book {
+                                venue: self.venue.clone(),
+                                symbol: self.symbol.clone(),
+                                bids,
+                                asks,
+                                ts_ms,
+                            });
+                        }
+                    }
+                }
+            }
+            "activeAssetCtx" => {
+                if let Some(ctx) = val.get("data").and_then(|d| d.get("ctx")) {
+                    let ts_ms = epoch_secs() * 1_000;
+                    frames.push(MarketStreamFrame::Derivatives {
+                        venue: self.venue.clone(),
+                        symbol: self.symbol.clone(),
+                        mark_price: ctx.get("markPx").and_then(json_as_f64),
+                        index_price: ctx.get("oraclePx").and_then(json_as_f64),
+                        funding_rate: ctx.get("funding").and_then(json_as_f64),
+                        next_funding_ms: None,
+                        open_interest: ctx.get("openInterest").and_then(json_as_f64),
+                        ts_ms,
+                    });
+                }
+            }
+            _ => {}
+        }
+        Ok(frames)
+    }
 }
 
 struct ActiveStream {
@@ -1309,6 +1404,7 @@ pub fn canonical_provider(provider: &str) -> Option<&'static str> {
         "gateio" | "gate" => Some("gateio"),
         "bybit" => Some("bybit"),
         "okx" => Some("okx"),
+        "hyperliquid" | "hl" => Some("hyperliquid"),
         _ => None,
     }
 }
@@ -1395,6 +1491,7 @@ pub fn normalize_provider_symbol(provider: &str, symbol: &str) -> Result<String,
                 }
             }
         }
+        "hyperliquid" => crate::hyperliquid::normalize_hyperliquid_coin(stripped_swap)?,
         _ => unreachable!(),
     };
 
@@ -1411,6 +1508,7 @@ pub fn provider_endpoint(provider: &str) -> Result<&'static str, String> {
         Some("gateio") => Ok("wss://fx-ws.gateio.ws/v4/ws/usdt"),
         Some("bybit") => Ok("wss://stream.bybit.com/v5/public/linear"),
         Some("okx") => Ok("wss://ws.okx.com/ws/v5/public"),
+        Some("hyperliquid") => Ok("wss://api.hyperliquid.xyz/ws"),
         _ => Err(format!("Unsupported native market stream provider '{provider}'")),
     }
 }
@@ -1483,6 +1581,23 @@ pub fn build_subscribe_frames(
             });
             Ok(vec![frame.to_string()])
         }
+        Some("hyperliquid") => Ok(vec![
+            serde_json::json!({
+                "method": "subscribe",
+                "subscription": { "type": "trades", "coin": normalized_symbol },
+            })
+            .to_string(),
+            serde_json::json!({
+                "method": "subscribe",
+                "subscription": { "type": "l2Book", "coin": normalized_symbol },
+            })
+            .to_string(),
+            serde_json::json!({
+                "method": "subscribe",
+                "subscription": { "type": "activeAssetCtx", "coin": normalized_symbol },
+            })
+            .to_string(),
+        ]),
         _ => Err(format!("Unsupported native market stream provider '{provider}'")),
     }
 }
@@ -1514,6 +1629,7 @@ pub fn heartbeat_message(provider: &str, time_secs: u64) -> Option<Message> {
             .into(),
         )),
         Some("binance") => Some(Message::Ping(Default::default())),
+        Some("hyperliquid") => Some(Message::Text(r#"{"method":"ping"}"#.into())),
         _ => None,
     }
 }
@@ -3359,5 +3475,24 @@ mod tests {
         let mut gate = VenueStreamDecoder::new("gateio", "BTC_USDT", "1m").unwrap();
         let gt = gate.decode_text(r#"{"event":"update","channel":"futures.tickers","time_ms":1700000009000,"result":[{"mark_price":"95000","index_price":"94990","funding_rate":"0.0001","total_size":"990000"}]}"#).unwrap();
         assert!(matches!(&gt[0], MarketStreamFrame::Derivatives { open_interest: Some(990000.0), .. }));
+    }
+
+    #[test]
+    fn decodes_hyperliquid_trades_book_and_asset_ctx() {
+        let mut hl = VenueStreamDecoder::new("hyperliquid", "BTC", "1m").unwrap();
+        assert_eq!(normalize_provider_symbol("hyperliquid", "BTCUSDT").unwrap(), "BTC");
+        assert_eq!(provider_endpoint("hyperliquid").unwrap(), "wss://api.hyperliquid.xyz/ws");
+
+        let trades = hl.decode_text(r#"{"channel":"trades","data":[{"coin":"BTC","side":"B","px":"95100.5","sz":"0.25","time":1700000001000},{"coin":"BTC","side":"A","px":"95100.0","sz":"0.1","time":1700000002000}]}"#).unwrap();
+        let trade_frames: Vec<_> = trades.iter().filter(|f| matches!(f, MarketStreamFrame::Trade { .. })).collect();
+        assert_eq!(trade_frames.len(), 2);
+        assert!(matches!(trade_frames[0], MarketStreamFrame::Trade { is_buyer_maker: false, price, .. } if (*price - 95100.5).abs() < 1e-6));
+        assert!(matches!(trade_frames[1], MarketStreamFrame::Trade { is_buyer_maker: true, qty, .. } if (*qty - 0.1).abs() < 1e-6));
+
+        let book = hl.decode_text(r#"{"channel":"l2Book","data":{"coin":"BTC","time":1700000003000,"levels":[[{"px":"95090","sz":"1.2"}],[{"px":"95110","sz":"0.8"}]]}}"#).unwrap();
+        assert!(matches!(&book[0], MarketStreamFrame::Book { bids, asks, .. } if bids.len() == 1 && asks.len() == 1));
+
+        let ctx = hl.decode_text(r#"{"channel":"activeAssetCtx","data":{"coin":"BTC","ctx":{"markPx":"95105","oraclePx":"95100","funding":"0.0000125","openInterest":"4200"}}}"#).unwrap();
+        assert!(matches!(&ctx[0], MarketStreamFrame::Derivatives { mark_price: Some(95105.0), open_interest: Some(4200.0), .. }));
     }
 }

@@ -160,6 +160,16 @@ export const BUILTIN_CONNECTORS: ConnectorInfo[] = [
     capabilities: ["ohlcv", "historical_archive"],
     notice: "Local historical research datasets. Read-only, stored in browser IndexedDB/cache.",
   },
+  {
+    id: "hyperliquid",
+    name: "Hyperliquid DEX Perpetuals",
+    type: "builtin",
+    transport: "WebSocket",
+    readOnly: true,
+    status: "disconnected",
+    capabilities: ["live_trades", "ohlcv", "depth", "funding", "open_interest"],
+    notice: "Public read-only Hyperliquid DEX perpetuals stream (trades, L2 book, funding, open interest). Runs in Rust on desktop.",
+  },
 ];
 
 /** Safe path resolver for JSON mapping without eval */

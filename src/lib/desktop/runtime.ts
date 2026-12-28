@@ -258,7 +258,7 @@ export async function fetchLocalEconomicCalendar(
   });
 }
 
-export type MarketStreamVenue = "binance" | "gateio" | "bybit" | "okx";
+export type MarketStreamVenue = "binance" | "gateio" | "bybit" | "okx" | "hyperliquid";
 
 export type MarketStreamFrame =
   | { kind: "raw"; venue: string; symbol: string; payload: string }
@@ -961,4 +961,97 @@ export async function loadScene(
 ): Promise<ArchivedBarInput[] | null> {
   if (!isTauriRuntime()) return null;
   return invokeTauri<ArchivedBarInput[]>("load_scene", { id, first, count });
+}
+
+export interface HyperliquidContractNative {
+  coin: string;
+  symbol: string;
+  szDecimals: number;
+  tickSize: number;
+  quantityStep: number;
+  markPrice: number;
+  oraclePrice: number;
+  prevDayPrice: number;
+  dayNtlVlm: number;
+  openInterest: number;
+  fundingHourly: number;
+}
+
+export async function fetchHyperliquidCatalogueNative(): Promise<HyperliquidContractNative[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<HyperliquidContractNative[]>("fetch_hyperliquid_catalogue");
+}
+
+export async function fetchHyperliquidBarsNative(
+  coin: string,
+  interval: string,
+  startMs: number,
+  endMs: number,
+): Promise<ArchivedBarInput[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<ArchivedBarInput[]>("fetch_hyperliquid_bars", {
+    coin,
+    interval,
+    startMs,
+    endMs,
+  });
+}
+
+export type ScreenerSortField =
+  | "volume24hUsd"
+  | "change24hPct"
+  | "openInterestUsd"
+  | "fundingAprPct"
+  | "absFundingApr"
+  | "rsi14"
+  | "relVolume"
+  | "price";
+
+export interface ScreenerFilterNative {
+  search?: string;
+  venue?: string;
+  minVolumeUsd?: number;
+  minOiUsd?: number;
+  minAbsFundingApr?: number;
+  rsiMin?: number;
+  rsiMax?: number;
+  signal?: string;
+  sortBy?: ScreenerSortField;
+  descending?: boolean;
+  limit?: number;
+}
+
+export interface ScreenerRowNative {
+  venue: string;
+  symbol: string;
+  price: number;
+  change24hPct: number;
+  volume24hUsd: number;
+  openInterestUsd?: number | null;
+  fundingAprPct?: number | null;
+  rsi14?: number | null;
+  ema20?: number | null;
+  ema50?: number | null;
+  atr14Pct?: number | null;
+  relVolume?: number | null;
+  trend: string;
+  signal: string;
+}
+
+export interface ScreenerResponseNative {
+  rows: ScreenerRowNative[];
+  scannedCount: number;
+  matchedCount: number;
+  computeUs: number;
+  threadsUsed: number;
+  venuesOk: string[];
+  warnings: string[];
+}
+
+export async function screenMarketsNative(
+  venues: string[],
+  filter: ScreenerFilterNative,
+): Promise<ScreenerResponseNative | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<ScreenerResponseNative>("screen_markets_native", { venues, filter });
 }

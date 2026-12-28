@@ -12,6 +12,13 @@ export interface GatewayState {
 
 export function streamSymbol(symbol: string, provider: ProviderId): string | null {
   if (provider === "mock") return /^[A-Z0-9]+(?:[_-][A-Z0-9]+)*$/.test(symbol) ? symbol : null;
+  if (provider === "hyperliquid") {
+    const raw = symbol.trim().toUpperCase();
+    const tail = raw.includes(":") ? raw.slice(raw.lastIndexOf(":") + 1) : raw;
+    const cleaned = tail.replace(/_PERP|-PERP|-SWAP|_SWAP/g, "").replace(/[_-]/g, "");
+    const base = cleaned.replace(/(USDT|USDC|USD)$/, "") || cleaned;
+    return /^[A-Z0-9]{1,16}$/.test(base) ? base : null;
+  }
   const native = normalizeGateioSymbol(symbol.toUpperCase().replace(/-SWAP$/, ""));
   if (!native) return null;
   return provider === "gateio" ? native : provider === "okx" ? `${native.replace("_", "-")}-SWAP` : native.replace("_", "");

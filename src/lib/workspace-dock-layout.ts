@@ -8,6 +8,7 @@ export const PANEL_DEFINITIONS = {
   gex: { component: "gex", title: "Deribit GEX Surface" },
   objects: { component: "objects", title: "Objects & Alerts" },
   paper: { component: "paper", title: "Paper Trading" },
+  screener: { component: "screener", title: "Market Screener" },
   research: { component: "research", title: "Research Report" },
   strategy: { component: "strategy", title: "Python Strategy" },
   indicators: { component: "indicators", title: "Indicators" },

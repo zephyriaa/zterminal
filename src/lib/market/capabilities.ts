@@ -93,6 +93,18 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     aggregation: "eligible-after-symbol-validation",
     notice: "Public market-data catalogued. Endpoint availability, regional access, and contract mapping must pass the provider adapter acceptance suite.",
   },
+  {
+    id: "hyperliquid",
+    label: "Hyperliquid DEX",
+    environment: "live",
+    access: "public-read-only",
+    canonicalExample: "BTC_USD_PERP",
+    nativeExample: "BTC",
+    capabilities: ["candles", "ticker", "best_bid_offer", "depth", "trades", "mark_price", "index_price", "funding_rate", "open_interest"],
+    streamIntegration: "active",
+    aggregation: "not-yet-eligible",
+    notice: "Public read-only Hyperliquid on-chain perpetuals feed (trades, L2 book, funding, OI, mark/oracle). Zero API key required.",
+  },
 ] as const;
 
 export function getProviderCatalogEntry(id: ProviderId) {

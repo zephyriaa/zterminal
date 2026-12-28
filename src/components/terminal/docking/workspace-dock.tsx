@@ -18,8 +18,9 @@ const ChartSettings = dynamic(() => import("./chart-tools").then(m => m.DockChar
 const Calendar = dynamic(() => import("../economic-calendar/economic-calendar-table").then(m => m.EconomicCalendarTable), { loading });
 const ObjectsAlerts = dynamic(() => import("./objects-alerts-panel").then(m => m.ObjectsAlertsPanel), { loading });
 const PaperTrading = dynamic(() => import("./paper-trading-panel").then(m => m.PaperTradingPanel), { loading });
+const Screener = dynamic(() => import("./screener-panel").then(m => m.ScreenerPanel), { loading });
 const Settings = dynamic(() => import("../terminal-preferences").then(m => m.TerminalPreferences), { loading });
-const content = { chart: ReferenceChartWorkspace, orderbook: OrderbookPanel, gex: GexSurfacePanel, objects: ObjectsAlerts, paper: PaperTrading, research: Research, strategy: Strategy, indicators: Indicators, calendar: Calendar, settings: Settings, "chart-settings": ChartSettings };
+const content = { chart: ReferenceChartWorkspace, orderbook: OrderbookPanel, gex: GexSurfacePanel, objects: ObjectsAlerts, paper: PaperTrading, screener: Screener, research: Research, strategy: Strategy, indicators: Indicators, calendar: Calendar, settings: Settings, "chart-settings": ChartSettings };
 const components = Object.fromEntries(Object.entries(content).map(([id, Panel]) => [id, function DockPanel({ api }: IDockviewPanelProps) {
   const [opened, setOpened] = useState(api.isVisible);
   useEffect(() => { if (api.isVisible) setOpened(true); const listener = api.onDidVisibilityChange(({ isVisible }) => { if (isVisible) setOpened(true); }); return () => listener.dispose(); }, [api]);

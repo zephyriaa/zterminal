@@ -11,6 +11,7 @@ pub mod footprint;
 pub mod indicators;
 pub mod open_levels;
 pub mod order_flow;
+pub mod screener;
 pub mod volume_profile;
 
 use std::error::Error;

@@ -7,6 +7,7 @@ import { chartHistoryRange, normalizeChartBars } from "./chart-data";
 import { alignToTimeframe } from "./session";
 import { cachedChartHistory, cacheChartHistory } from "./bar-cache";
 import { fetchPublicBars, DIRECT_VENUES, type DirectVenue } from "./public-data";
+import { fetchHyperliquidBarsResult } from "./hyperliquid";
 import { generateBars } from "./mock-provider";
 import { FREE_TIER_CONFIG } from "../config/free-tier-policy";
 import { IS_DESKTOP_EXPORT, isTauriRuntime } from "../desktop/runtime";
@@ -66,6 +67,13 @@ export async function fetchBarsDeduplicated(
             volumeUnit: "simulated",
             bars,
           };
+          memoryCache.set(key, { expiresAt: Date.now() + FREE_TIER_CONFIG.client.barsMemoryCacheTtlMs, result });
+          if (memoryCache.size > 50) memoryCache.delete(memoryCache.keys().next().value!);
+          return result;
+        }
+        if (typeof window !== "undefined" && provider === "hyperliquid" && process.env.NEXT_PUBLIC_MARKET_TRANSPORT !== "gateway") {
+          const result = await fetchHyperliquidBarsResult(symbol, timeframe, toMs, barsCount);
+          registerRuntimeContracts([result.contract]);
           memoryCache.set(key, { expiresAt: Date.now() + FREE_TIER_CONFIG.client.barsMemoryCacheTtlMs, result });
           if (memoryCache.size > 50) memoryCache.delete(memoryCache.keys().next().value!);
           return result;

@@ -6,8 +6,10 @@ mod calendar;
 mod commands;
 mod gex;
 mod helper;
+mod hyperliquid;
 mod market_stream;
 mod options_flow;
+mod screener;
 mod tray;
 
 use std::sync::Mutex;
@@ -99,6 +101,9 @@ pub fn run() {
             commands::paper_flatten_position,
             commands::paper_reset_account,
             commands::paper_toggle_kill_switch,
+            commands::fetch_hyperliquid_catalogue,
+            commands::fetch_hyperliquid_bars,
+            commands::screen_markets_native,
             commands::stop_market_stream,
             commands::start_native_sign_in,
             commands::get_native_session,

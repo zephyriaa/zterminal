@@ -149,6 +149,8 @@ interface ChartProps {
   onDeleteDrawing?: (id: string) => void;
   onDuplicateDrawing?: (id: string) => void;
   overlays?: ChartOverlayInstance[];
+  paneId?: string;
+  linkGroup?: string;
 }
 
 function themeVar(name: string, fallback: string): string {
@@ -199,6 +201,8 @@ export function TerminalChart({
   drawings = [], selectedDrawingId = null, drawingTool = "crosshair", magnetMode = "off", persistentDrawing = false,
   onDrawingTool, onSelectDrawing, onCreateDrawing, onUpdateDrawing, onDeleteDrawing, onDuplicateDrawing,
   overlays = [],
+  paneId,
+  linkGroup,
 }: ChartProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -565,6 +569,13 @@ export function TerminalChart({
             c: data.close ?? data.value,
             v: barsRef.current.find(bar => bar.t === timestamp)?.v ?? 0,
           });
+          if (paneId && linkGroup && linkGroup !== "none") {
+            window.dispatchEvent(
+              new CustomEvent("zterminal:crosshair-sync", {
+                detail: { sourcePaneId: paneId, group: linkGroup, time: timestamp },
+              }),
+            );
+          }
         }
       });
     }

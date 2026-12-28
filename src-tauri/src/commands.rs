@@ -1030,6 +1030,36 @@ pub async fn paper_toggle_kill_switch(
 }
 
 #[tauri::command]
+pub async fn fetch_hyperliquid_catalogue(
+    window: WebviewWindow,
+) -> Result<Vec<crate::hyperliquid::HyperliquidContractNative>, String> {
+    ensure_local_window(&window)?;
+    crate::hyperliquid::fetch_hyperliquid_catalogue().await
+}
+
+#[tauri::command]
+pub async fn fetch_hyperliquid_bars(
+    window: WebviewWindow,
+    coin: String,
+    interval: String,
+    start_ms: u64,
+    end_ms: u64,
+) -> Result<Vec<crate::hyperliquid::HyperliquidCandleNative>, String> {
+    ensure_local_window(&window)?;
+    crate::hyperliquid::fetch_hyperliquid_bars(&coin, &interval, start_ms, end_ms).await
+}
+
+#[tauri::command]
+pub async fn screen_markets_native(
+    window: WebviewWindow,
+    venues: Vec<String>,
+    filter: zt_core::screener::ScreenerFilter,
+) -> Result<crate::screener::ScreenerResponse, String> {
+    ensure_local_window(&window)?;
+    crate::screener::fetch_and_screen_markets(venues, filter).await
+}
+
+#[tauri::command]
 pub fn stop_market_stream(
     app: tauri::AppHandle,
     window: WebviewWindow,
@@ -1124,7 +1154,7 @@ pub fn stream_market_data(
     }
 
     let normalized_provider = selected_venue.trim().to_lowercase();
-    let supported_providers = ["binance", "gateio", "gate", "bybit", "okx", "coinbase"];
+    let supported_providers = ["binance", "gateio", "gate", "bybit", "okx", "coinbase", "hyperliquid"];
     if !supported_providers.contains(&normalized_provider.as_str()) {
         return Err(format!(
             "Unsupported provider '{}'. Supported: {}",

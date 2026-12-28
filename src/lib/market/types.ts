@@ -9,9 +9,9 @@
  * See MARKET_DATA_SCHEMA.md for the full specification.
  */
 
-export type ProviderId = "mock" | "gateio" | "binance" | "bybit" | "okx" | "mexc" | "coinbase" | "deribit" | "rithmic-test" | "rithmic-prod" | "databento";
+export type ProviderId = "mock" | "gateio" | "binance" | "bybit" | "okx" | "mexc" | "coinbase" | "deribit" | "hyperliquid" | "rithmic-test" | "rithmic-prod" | "databento";
 export type Environment = "simulation" | "paper" | "live";
-export const MARKET_PROVIDERS = ["gateio", "binance", "bybit", "okx", "coinbase", "mock"] as const;
+export const MARKET_PROVIDERS = ["gateio", "binance", "bybit", "okx", "coinbase", "hyperliquid", "mock"] as const;
 export type MarketProvider = typeof MARKET_PROVIDERS[number];
 
 export interface BarsResult {
@@ -39,7 +39,7 @@ export interface BarsResult {
   bars: Bar[];
 }
 
-export type Exchange = "CME" | "CBOT" | "COMEX" | "NYMEX" | "NASDAQ" | "NYSE" | "ICE" | "GATEIO" | "BINANCE" | "BYBIT" | "OKX" | "MEXC" | "COINBASE" | "DERIBIT";
+export type Exchange = "CME" | "CBOT" | "COMEX" | "NYMEX" | "NASDAQ" | "NYSE" | "ICE" | "GATEIO" | "BINANCE" | "BYBIT" | "OKX" | "MEXC" | "COINBASE" | "DERIBIT" | "HYPERLIQUID";
 export type Side = "buy" | "sell";
 export type Aggressor = "buy" | "sell" | "unknown";
 

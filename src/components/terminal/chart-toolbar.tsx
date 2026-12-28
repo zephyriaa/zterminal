@@ -54,6 +54,7 @@ const PROVIDERS = [
   { id: "bybit", label: "Bybit (Free)" },
   { id: "okx", label: "OKX" },
   { id: "gateio", label: "Gate.io" },
+  { id: "hyperliquid", label: "Hyperliquid (Free DEX)" },
   { id: "coinbase", label: "Coinbase" },
 ];
 

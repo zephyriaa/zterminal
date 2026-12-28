@@ -18,14 +18,15 @@ import {
 } from "./public-stream";
 import type { DepthEvent, DepthLevel, DerivativesEvent, FeedHealth, LiquidationEvent, QuoteEvent, TradeEvent } from "./types";
 
-const EXCHANGE_BY_VENUE: Record<MarketStreamVenue, "BINANCE" | "GATEIO" | "BYBIT" | "OKX"> = {
+const EXCHANGE_BY_VENUE: Record<MarketStreamVenue, "BINANCE" | "GATEIO" | "BYBIT" | "OKX" | "HYPERLIQUID"> = {
   binance: "BINANCE",
   gateio: "GATEIO",
   bybit: "BYBIT",
   okx: "OKX",
+  hyperliquid: "HYPERLIQUID",
 };
 
-const SUPPORTED_VENUES = new Set<string>(["binance", "gateio", "bybit", "okx"]);
+const SUPPORTED_VENUES = new Set<string>(["binance", "gateio", "bybit", "okx", "hyperliquid"]);
 
 export class DesktopMarketDataProvider {
   private provider: MarketStreamVenue;
