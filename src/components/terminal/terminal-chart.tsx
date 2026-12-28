@@ -20,10 +20,30 @@ import { createDrawingCoordinates } from "@/lib/chart/lightweight-adapter";
 import { intervalMs } from "@/lib/local-research/dataset";
 import type { DrawingCoordinates } from "@/lib/chart/drawings/coordinates";
 import type { DrawingAnchor, DrawingObject, DrawingType } from "@/lib/chart/contracts";
-import type { ChartOverlayInstance, OpenLevelsOverlaySettings } from "@/lib/chart/overlays/contracts";
-import { bigTradesSettings, OPEN_LEVELS_OVERLAY_ID, sanitizeOpenLevelsSettings } from "@/lib/chart/overlays/contracts";
+import type {
+  ChartOverlayInstance,
+  FootprintOverlaySettings,
+  LiquidationsOverlaySettings,
+  OpenLevelsOverlaySettings,
+} from "@/lib/chart/overlays/contracts";
+import {
+  bigTradesSettings,
+  CVD_OVERLAY_ID,
+  FOOTPRINT_OVERLAY_ID,
+  FUNDING_RATE_OVERLAY_ID,
+  HEATMAP_OVERLAY_ID,
+  LIQUIDATIONS_OVERLAY_ID,
+  OPEN_INTEREST_OVERLAY_ID,
+  OPEN_LEVELS_OVERLAY_ID,
+  sanitizeFootprintSettings,
+  sanitizeLiquidationsSettings,
+  sanitizeOpenLevelsSettings,
+} from "@/lib/chart/overlays/contracts";
 import { formatCompactUsd, type BigTradeCluster } from "@/lib/chart/overlays/big-trades";
 import { BigTradesPrimitive } from "@/lib/chart/overlays/big-trades-primitive";
+import { FootprintPrimitive, computeFootprintCandlesAsync, type FootprintCandle } from "@/lib/chart/overlays/footprint-primitive";
+import { LiquidityHeatmapPrimitive } from "@/lib/chart/overlays/liquidity-heatmap-primitive";
+import { LiquidationsPrimitive } from "@/lib/chart/overlays/liquidations-primitive";
 import { OpenLevelsPrimitive, computeOpenLevelsAsync, type OpenLevel } from "@/lib/chart/overlays/open-levels-primitive";
 import { VolumeProfilePrimitive } from "@/lib/chart/overlays/volume-profile-primitive";
 import type { DrawingTool, MagnetMode } from "@/lib/chart/drawings/contracts";
@@ -184,6 +204,10 @@ export function TerminalChart({
   const bigTradesPrimitiveRef = useRef<BigTradesPrimitive | null>(null);
   const volumeProfilePrimitiveRef = useRef<VolumeProfilePrimitive | null>(null);
   const openLevelsPrimitiveRef = useRef<OpenLevelsPrimitive | null>(null);
+  const heatmapPrimitiveRef = useRef<LiquidityHeatmapPrimitive | null>(null);
+  const footprintPrimitiveRef = useRef<FootprintPrimitive | null>(null);
+  const liquidationsPrimitiveRef = useRef<LiquidationsPrimitive | null>(null);
+  const overlaySubSeriesRef = useRef<Map<string, ISeriesApi<any>>>(new Map());
   const [studyWarnings, setStudyWarnings] = useState<string[]>([]);
   const visibleDrawingsRef = useRef<DrawingObject[]>([]);
   const drawingPreviewRef = useRef<DrawingObject | null>(null);
@@ -205,13 +229,38 @@ export function TerminalChart({
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [hoveredBigTrade, setHoveredBigTrade] = useState<BigTradeCluster | null>(null);
 
-  const { lastTrade, provider, dataStatus, tradeStatus, trades: observedTrades, observations, observation } = useMarketStream(symbol, { trades: 2000, depth: false });
+  const activeHeatmap = useMemo(() => overlays.some(o => o.id === HEATMAP_OVERLAY_ID && o.visible), [overlays]);
+  const activeFootprintSettings = useMemo<FootprintOverlaySettings | null>(() => {
+    const found = overlays.find(o => o.id === FOOTPRINT_OVERLAY_ID && o.type === "footprint");
+    return found && found.visible ? sanitizeFootprintSettings(found.settings) : null;
+  }, [overlays]);
+  const activeLiquidationsSettings = useMemo<LiquidationsOverlaySettings | null>(() => {
+    const found = overlays.find(o => o.id === LIQUIDATIONS_OVERLAY_ID && o.type === "liquidations");
+    return found && found.visible ? sanitizeLiquidationsSettings(found.settings) : null;
+  }, [overlays]);
+  const activeCvd = useMemo(() => overlays.some(o => o.id === CVD_OVERLAY_ID && o.visible), [overlays]);
+  const activeOpenInterest = useMemo(() => overlays.some(o => o.id === OPEN_INTEREST_OVERLAY_ID && o.visible), [overlays]);
+  const activeFundingRate = useMemo(() => overlays.some(o => o.id === FUNDING_RATE_OVERLAY_ID && o.visible), [overlays]);
+
+  const {
+    lastTrade,
+    provider,
+    dataStatus,
+    tradeStatus,
+    depthStatus,
+    trades: observedTrades,
+    derivativesHistory,
+    liquidations,
+    observations,
+    observation,
+  } = useMarketStream(symbol, { trades: 2000, depth: activeHeatmap, liquidations: 200 });
   const liveContract = useMarketContract(symbol, provider);
   const contract = snapshotContract ?? liveContract;
   const aggregated = useWorkspace((s) => s.aggregated);
   const isCryptoPerp = /^[A-Z0-9]+([_-]?USDT(-SWAP)?)?$/i.test(symbol) && provider !== "mock";
   const isAggregated = aggregated && isCryptoPerp && !snapshot;
   const flowReady = provider === "mock" ? dataStatus === "SIMULATED" : (tradeStatus ?? dataStatus) === "LIVE" && contract.verified === true;
+  const depthReady = provider === "mock" ? dataStatus === "SIMULATED" : (depthStatus ?? dataStatus) === "LIVE" && contract.verified === true;
   const historyKey = isAggregated ? `aggregated:${symbol}:${timeframe}` : `${provider}:${symbol}:${timeframe}`;
   const normalizedSnapshot = useMemo(() => {
     if (!snapshot?.length) return EMPTY_BARS;
@@ -229,6 +278,7 @@ export function TerminalChart({
     return found && found.visible ? sanitizeOpenLevelsSettings(found.settings) : null;
   }, [overlays]);
   const [openLevels, setOpenLevels] = useState<OpenLevel[]>([]);
+  const [footprintCandles, setFootprintCandles] = useState<FootprintCandle[]>([]);
 
   useEffect(() => { barsRef.current = bars; }, [bars]);
 
@@ -657,7 +707,7 @@ function applyZTerminalWatermark(
       window.removeEventListener("zterminal:capture-chart", onCapture);
       resizeObserver.disconnect();
       markerPlugin.current?.detach(); markerPlugin.current = null;
-      chart.remove(); chartRef.current = null; seriesRef.current = null; volumeSeriesRef.current = null; drawingPrimitiveRef.current = null; bigTradesPrimitiveRef.current = null; indicatorSeriesRef.current.clear();
+      chart.remove(); chartRef.current = null; seriesRef.current = null; volumeSeriesRef.current = null; drawingPrimitiveRef.current = null; bigTradesPrimitiveRef.current = null; openLevelsPrimitiveRef.current = null; heatmapPrimitiveRef.current = null; footprintPrimitiveRef.current = null; liquidationsPrimitiveRef.current = null; indicatorSeriesRef.current.clear(); overlaySubSeriesRef.current.clear();
     };
   }, []);
 
@@ -763,8 +813,157 @@ function applyZTerminalWatermark(
     const openLevelsPrimitive = new OpenLevelsPrimitive();
     mainSeries.attachPrimitive(openLevelsPrimitive);
     openLevelsPrimitiveRef.current = openLevelsPrimitive;
+    const heatmapPrimitive = new LiquidityHeatmapPrimitive();
+    mainSeries.attachPrimitive(heatmapPrimitive);
+    heatmapPrimitiveRef.current = heatmapPrimitive;
+    const footprintPrimitive = new FootprintPrimitive();
+    mainSeries.attachPrimitive(footprintPrimitive);
+    footprintPrimitiveRef.current = footprintPrimitive;
+    const liquidationsPrimitive = new LiquidationsPrimitive();
+    mainSeries.attachPrimitive(liquidationsPrimitive);
+    liquidationsPrimitiveRef.current = liquidationsPrimitive;
     seriesMetaRef.current = null;
   }, [chartType]);
+
+  useEffect(() => {
+    heatmapPrimitiveRef.current?.setFrames(
+      activeHeatmap && depthReady && effectiveReplayIndex == null && !snapshot ? (observation?.frames ?? []) : [],
+      activeHeatmap && depthReady && effectiveReplayIndex == null && !snapshot,
+      timeframe,
+    );
+  }, [activeHeatmap, depthReady, effectiveReplayIndex, snapshot, observation, timeframe, chartType]);
+
+  useEffect(() => {
+    if (!activeFootprintSettings || !flowReady || effectiveReplayIndex != null || snapshot || !observedTrades.length || !Number.isFinite(contract.tickSize) || contract.tickSize <= 0) {
+      setFootprintCandles([]);
+      return;
+    }
+    let cancelled = false;
+    void computeFootprintCandlesAsync(
+      observedTrades,
+      intervalMs(timeframe),
+      contract.tickSize * activeFootprintSettings.tickGrouping,
+      activeFootprintSettings.imbalanceRatio,
+    ).then(candles => {
+      if (!cancelled) setFootprintCandles(candles);
+    }).catch(() => {
+      if (!cancelled) setFootprintCandles([]);
+    });
+    return () => { cancelled = true; };
+  }, [activeFootprintSettings, flowReady, effectiveReplayIndex, snapshot, observedTrades, timeframe, contract.tickSize]);
+
+  useEffect(() => {
+    footprintPrimitiveRef.current?.setCandles(footprintCandles, activeFootprintSettings, timeframe);
+  }, [footprintCandles, activeFootprintSettings, timeframe, chartType]);
+
+  useEffect(() => {
+    liquidationsPrimitiveRef.current?.setLiquidations(
+      activeLiquidationsSettings && effectiveReplayIndex == null && !snapshot ? liquidations : [],
+      activeLiquidationsSettings && effectiveReplayIndex == null && !snapshot ? activeLiquidationsSettings : null,
+      timeframe,
+    );
+  }, [activeLiquidationsSettings, liquidations, effectiveReplayIndex, snapshot, timeframe, chartType]);
+
+  // Synced Lightweight Charts v5 sub-panes for CVD & Delta, Open Interest, and Funding Rate
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const subMap = overlaySubSeriesRef.current;
+    const keepKeys = new Set<string>();
+    const activeStudyPaneCount = new Set(
+      (indicatorInstances ?? []).filter(s => s.enabled && s.paneId !== "price" && s.kind !== "volume" && s.kind !== "profile").map(s => s.id),
+    ).size;
+    let nextPane = (indicators.volume ? 2 : 1) + activeStudyPaneCount;
+
+    const ensureSub = <T extends "histogram" | "line" | "area">(key: string, kind: T, paneIndex: number, options: Record<string, unknown>) => {
+      keepKeys.add(key);
+      let s = subMap.get(key);
+      if (!s) {
+        s = kind === "histogram"
+          ? chart.addSeries(HistogramSeries, options as any, paneIndex)
+          : kind === "area"
+            ? chart.addSeries(AreaSeries, options as any, paneIndex)
+            : chart.addSeries(LineSeries, options as any, paneIndex);
+        subMap.set(key, s);
+      } else {
+        s.applyOptions(options as any);
+        s.moveToPane(paneIndex);
+      }
+      return s;
+    };
+
+    if (activeCvd && effectiveReplayIndex == null && !snapshot) {
+      const paneIdx = nextPane++;
+      const stepMs = intervalMs(timeframe);
+      const buckets = new Map<number, number>();
+      for (const t of observedTrades) {
+        const b = Math.floor(t.timestamp / stepMs) * stepMs;
+        buckets.set(b, (buckets.get(b) ?? 0) + (t.side === "buy" ? t.quantity : -t.quantity));
+      }
+      const sorted = [...buckets.entries()].sort((a, b) => a[0] - b[0]);
+      let cum = 0;
+      const deltaData = sorted.map(([t, d]) => ({
+        time: (t / 1000) as Time,
+        value: d,
+        color: d >= 0 ? "rgba(52, 211, 153, 0.72)" : "rgba(251, 113, 133, 0.72)",
+      }));
+      const cvdData = sorted.map(([t, d]) => {
+        cum += d;
+        return { time: (t / 1000) as Time, value: cum };
+      });
+      ensureSub("cvd:delta", "histogram", paneIdx, { priceScaleId: "cvd-delta", priceLineVisible: false, lastValueVisible: false, title: "Δ" }).setData(deltaData as any);
+      ensureSub("cvd:line", "line", paneIdx, { color: "#38bdf8", lineWidth: 2, priceScaleId: "cvd", priceLineVisible: false, lastValueVisible: true, title: "CVD" }).setData(cvdData as any);
+    }
+
+    if (activeOpenInterest && effectiveReplayIndex == null && !snapshot) {
+      const paneIdx = nextPane++;
+      const seen = new Map<number, number>();
+      for (const d of derivativesHistory) {
+        if (d.openInterest != null && Number.isFinite(d.openInterest)) {
+          seen.set(Math.floor(d.timestamp / 1000), d.openInterest);
+        }
+      }
+      const oiData = [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time: time as Time, value }));
+      ensureSub("deriv:oi", "area", paneIdx, {
+        lineColor: "#a78bfa",
+        topColor: "rgba(167, 139, 250, 0.30)",
+        bottomColor: "rgba(167, 139, 250, 0.02)",
+        lineWidth: 2,
+        priceScaleId: "oi",
+        priceLineVisible: false,
+        lastValueVisible: true,
+        title: "OI",
+      }).setData(oiData as any);
+    }
+
+    if (activeFundingRate && effectiveReplayIndex == null && !snapshot) {
+      const paneIdx = nextPane++;
+      const seen = new Map<number, number>();
+      for (const d of derivativesHistory) {
+        if (d.fundingRate != null && Number.isFinite(d.fundingRate)) {
+          seen.set(Math.floor(d.timestamp / 1000), d.fundingRate * 10_000);
+        }
+      }
+      const frData = [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({
+        time: time as Time,
+        value,
+        color: value >= 0 ? "rgba(52, 211, 153, 0.78)" : "rgba(251, 113, 133, 0.78)",
+      }));
+      ensureSub("deriv:funding", "histogram", paneIdx, {
+        priceScaleId: "funding",
+        priceLineVisible: false,
+        lastValueVisible: true,
+        title: "Fund bps",
+      }).setData(frData as any);
+    }
+
+    for (const [key, series] of subMap) {
+      if (!keepKeys.has(key)) {
+        try { chart.removeSeries(series); } catch { /* Chart may already be disposed. */ }
+        subMap.delete(key);
+      }
+    }
+  }, [activeCvd, activeOpenInterest, activeFundingRate, observedTrades, derivativesHistory, indicatorInstances, indicators.volume, effectiveReplayIndex, snapshot, timeframe]);
 
   useEffect(() => { volumeProfilePrimitiveRef.current?.setProfile(volumeProfile, contract.tickSize); }, [volumeProfile, contract.tickSize, chartType]);
 

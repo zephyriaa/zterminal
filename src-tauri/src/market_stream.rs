@@ -69,6 +69,32 @@ pub enum MarketStreamFrame {
         #[serde(skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
     },
+    #[serde(rename_all = "camelCase")]
+    Liquidation {
+        venue: String,
+        symbol: String,
+        side: String,
+        price: f64,
+        qty: f64,
+        notional_usd: f64,
+        ts_ms: u64,
+    },
+    #[serde(rename_all = "camelCase")]
+    Derivatives {
+        venue: String,
+        symbol: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        mark_price: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        index_price: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        funding_rate: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        next_funding_ms: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        open_interest: Option<f64>,
+        ts_ms: u64,
+    },
 }
 
 pub fn parse_interval_ns(interval: &str) -> Result<u64, String> {
@@ -727,6 +753,76 @@ impl VenueStreamDecoder {
                     }
                 }
             }
+            "forceOrder" => {
+                if let Some(o) = val.get("o").and_then(serde_json::Value::as_object) {
+                    let price = o
+                        .get("ap")
+                        .or_else(|| o.get("p"))
+                        .and_then(json_as_f64)
+                        .unwrap_or(0.0);
+                    let qty = o
+                        .get("z")
+                        .or_else(|| o.get("l"))
+                        .or_else(|| o.get("q"))
+                        .and_then(json_as_f64)
+                        .unwrap_or(0.0);
+                    let ts_ms = o
+                        .get("T")
+                        .or_else(|| val.get("E"))
+                        .and_then(json_as_u64)
+                        .unwrap_or_else(|| epoch_secs() * 1_000);
+                    let side = o
+                        .get("S")
+                        .and_then(serde_json::Value::as_str)
+                        .map(|s| s.to_ascii_lowercase())
+                        .unwrap_or_else(|| "sell".into());
+                    if price > 0.0 && qty > 0.0 && price.is_finite() && qty.is_finite() {
+                        frames.push(MarketStreamFrame::Liquidation {
+                            venue: self.venue.clone(),
+                            symbol: self.symbol.clone(),
+                            side,
+                            price,
+                            qty,
+                            notional_usd: price * qty,
+                            ts_ms,
+                        });
+                    }
+                }
+            }
+            "markPriceUpdate" => {
+                let ts_ms = val
+                    .get("E")
+                    .and_then(json_as_u64)
+                    .unwrap_or_else(|| epoch_secs() * 1_000);
+                frames.push(MarketStreamFrame::Derivatives {
+                    venue: self.venue.clone(),
+                    symbol: self.symbol.clone(),
+                    mark_price: val.get("p").and_then(json_as_f64),
+                    index_price: val.get("i").and_then(json_as_f64),
+                    funding_rate: val.get("r").and_then(json_as_f64),
+                    next_funding_ms: val.get("T").and_then(json_as_u64),
+                    open_interest: None,
+                    ts_ms,
+                });
+            }
+            "openInterestPoll" => {
+                let ts_ms = val
+                    .get("E")
+                    .and_then(json_as_u64)
+                    .unwrap_or_else(|| epoch_secs() * 1_000);
+                if let Some(oi) = val.get("openInterest").and_then(json_as_f64) {
+                    frames.push(MarketStreamFrame::Derivatives {
+                        venue: self.venue.clone(),
+                        symbol: self.symbol.clone(),
+                        mark_price: None,
+                        index_price: None,
+                        funding_rate: None,
+                        next_funding_ms: None,
+                        open_interest: Some(oi),
+                        ts_ms,
+                    });
+                }
+            }
             _ => {}
         }
         Ok(frames)
@@ -813,6 +909,26 @@ impl VenueStreamDecoder {
                             self.book_sequence = Some(u_last);
                             self.apply_levels_and_emit_book(&bids, &asks, ts_ms, &mut frames);
                         }
+                    }
+                }
+            }
+            "futures.tickers" => {
+                if let Some(items) = val.get("result").and_then(serde_json::Value::as_array) {
+                    let ts_ms = val
+                        .get("time_ms")
+                        .and_then(json_as_u64)
+                        .unwrap_or_else(|| epoch_secs() * 1_000);
+                    for item in items {
+                        frames.push(MarketStreamFrame::Derivatives {
+                            venue: self.venue.clone(),
+                            symbol: self.symbol.clone(),
+                            mark_price: item.get("mark_price").and_then(json_as_f64),
+                            index_price: item.get("index_price").and_then(json_as_f64),
+                            funding_rate: item.get("funding_rate").and_then(json_as_f64),
+                            next_funding_ms: None,
+                            open_interest: item.get("total_size").and_then(json_as_f64),
+                            ts_ms,
+                        });
                     }
                 }
             }
@@ -907,6 +1023,69 @@ impl VenueStreamDecoder {
                     }
                     self.book_sequence = Some(u);
                     self.apply_levels_and_emit_book(&bids, &asks, ts_ms, &mut frames);
+                }
+            }
+        } else if topic.starts_with("allLiquidation.") || topic.starts_with("liquidation.") {
+            let items: Vec<&serde_json::Value> = if let Some(arr) = val.get("data").and_then(serde_json::Value::as_array) {
+                arr.iter().collect()
+            } else if let Some(obj) = val.get("data") {
+                vec![obj]
+            } else {
+                Vec::new()
+            };
+            for item in items {
+                let price = item.get("p").or_else(|| item.get("price")).and_then(json_as_f64).unwrap_or(0.0);
+                let qty = item.get("v").or_else(|| item.get("size")).and_then(json_as_f64).unwrap_or(0.0);
+                let ts_ms = item
+                    .get("T")
+                    .or_else(|| item.get("updatedTime"))
+                    .or_else(|| val.get("ts"))
+                    .and_then(json_as_u64)
+                    .unwrap_or_else(|| epoch_secs() * 1_000);
+                let side = item
+                    .get("S")
+                    .or_else(|| item.get("side"))
+                    .and_then(serde_json::Value::as_str)
+                    .map(|s| s.to_ascii_lowercase())
+                    .unwrap_or_else(|| "sell".into());
+                if price > 0.0 && qty > 0.0 && price.is_finite() && qty.is_finite() {
+                    frames.push(MarketStreamFrame::Liquidation {
+                        venue: self.venue.clone(),
+                        symbol: self.symbol.clone(),
+                        side,
+                        price,
+                        qty,
+                        notional_usd: price * qty,
+                        ts_ms,
+                    });
+                }
+            }
+        } else if topic.starts_with("tickers.") {
+            if let Some(data) = val.get("data").and_then(serde_json::Value::as_object) {
+                let ts_ms = val
+                    .get("ts")
+                    .and_then(json_as_u64)
+                    .unwrap_or_else(|| epoch_secs() * 1_000);
+                let mark_price = data.get("markPrice").and_then(json_as_f64);
+                let index_price = data.get("indexPrice").and_then(json_as_f64);
+                let funding_rate = data.get("fundingRate").and_then(json_as_f64);
+                let next_funding_ms = data.get("nextFundingTime").and_then(json_as_u64);
+                let open_interest = data.get("openInterest").and_then(json_as_f64);
+                if mark_price.is_some()
+                    || index_price.is_some()
+                    || funding_rate.is_some()
+                    || open_interest.is_some()
+                {
+                    frames.push(MarketStreamFrame::Derivatives {
+                        venue: self.venue.clone(),
+                        symbol: self.symbol.clone(),
+                        mark_price,
+                        index_price,
+                        funding_rate,
+                        next_funding_ms,
+                        open_interest,
+                        ts_ms,
+                    });
                 }
             }
         }
@@ -1004,6 +1183,85 @@ impl VenueStreamDecoder {
                             }
                             self.apply_levels_and_emit_book(&bids, &asks, ts_ms, &mut frames);
                         }
+                    }
+                }
+            }
+            "liquidation-orders" => {
+                if let Some(items) = val.get("data").and_then(serde_json::Value::as_array) {
+                    for item in items {
+                        let inst = item.get("instId").and_then(serde_json::Value::as_str).unwrap_or("");
+                        if !inst.is_empty() && !inst.eq_ignore_ascii_case(&self.symbol) {
+                            continue;
+                        }
+                        if let Some(details) = item.get("details").and_then(serde_json::Value::as_array) {
+                            for detail in details {
+                                let price = detail.get("bkPx").and_then(json_as_f64).unwrap_or(0.0);
+                                let qty = detail.get("sz").and_then(json_as_f64).unwrap_or(0.0);
+                                let ts_ms = detail
+                                    .get("ts")
+                                    .and_then(json_as_u64)
+                                    .unwrap_or_else(|| epoch_secs() * 1_000);
+                                let side = detail
+                                    .get("side")
+                                    .and_then(serde_json::Value::as_str)
+                                    .map(|s| s.to_ascii_lowercase())
+                                    .unwrap_or_else(|| "sell".into());
+                                if price > 0.0 && qty > 0.0 && price.is_finite() && qty.is_finite() {
+                                    frames.push(MarketStreamFrame::Liquidation {
+                                        venue: self.venue.clone(),
+                                        symbol: self.symbol.clone(),
+                                        side,
+                                        price,
+                                        qty,
+                                        notional_usd: price * qty,
+                                        ts_ms,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "open-interest" => {
+                if let Some(items) = val.get("data").and_then(serde_json::Value::as_array) {
+                    for item in items {
+                        let ts_ms = item
+                            .get("ts")
+                            .and_then(json_as_u64)
+                            .unwrap_or_else(|| epoch_secs() * 1_000);
+                        let oi = item.get("oiCcy").or_else(|| item.get("oi")).and_then(json_as_f64);
+                        if oi.is_some() {
+                            frames.push(MarketStreamFrame::Derivatives {
+                                venue: self.venue.clone(),
+                                symbol: self.symbol.clone(),
+                                mark_price: None,
+                                index_price: None,
+                                funding_rate: None,
+                                next_funding_ms: None,
+                                open_interest: oi,
+                                ts_ms,
+                            });
+                        }
+                    }
+                }
+            }
+            "funding-rate" => {
+                if let Some(items) = val.get("data").and_then(serde_json::Value::as_array) {
+                    for item in items {
+                        let ts_ms = item
+                            .get("fundingTime")
+                            .and_then(json_as_u64)
+                            .unwrap_or_else(|| epoch_secs() * 1_000);
+                        frames.push(MarketStreamFrame::Derivatives {
+                            venue: self.venue.clone(),
+                            symbol: self.symbol.clone(),
+                            mark_price: None,
+                            index_price: None,
+                            funding_rate: item.get("fundingRate").and_then(json_as_f64),
+                            next_funding_ms: item.get("nextFundingTime").and_then(json_as_u64),
+                            open_interest: None,
+                            ts_ms,
+                        });
                     }
                 }
             }
@@ -1184,6 +1442,7 @@ pub fn build_subscribe_frames(
                     "futures.order_book_update",
                     serde_json::json!([normalized_symbol, "100ms", "100"]),
                 ),
+                ("futures.tickers", serde_json::json!([normalized_symbol])),
             ];
             Ok(specs
                 .into_iter()
@@ -1205,6 +1464,7 @@ pub fn build_subscribe_frames(
                     format!("publicTrade.{normalized_symbol}"),
                     format!("tickers.{normalized_symbol}"),
                     format!("orderbook.50.{normalized_symbol}"),
+                    format!("allLiquidation.{normalized_symbol}"),
                 ],
             });
             Ok(vec![frame.to_string()])
@@ -1216,6 +1476,9 @@ pub fn build_subscribe_frames(
                     { "channel": "trades", "instId": normalized_symbol },
                     { "channel": "tickers", "instId": normalized_symbol },
                     { "channel": "books", "instId": normalized_symbol },
+                    { "channel": "liquidation-orders", "instType": "SWAP" },
+                    { "channel": "open-interest", "instId": normalized_symbol },
+                    { "channel": "funding-rate", "instId": normalized_symbol },
                 ],
             });
             Ok(vec![frame.to_string()])
@@ -1228,7 +1491,11 @@ pub fn build_binance_market_subscribe_frame(normalized_symbol: &str, request_id:
     let lower = normalized_symbol.to_ascii_lowercase();
     serde_json::json!({
         "method": "SUBSCRIBE",
-        "params": [format!("{lower}@aggTrade")],
+        "params": [
+            format!("{lower}@aggTrade"),
+            format!("{lower}@forceOrder"),
+            format!("{lower}@markPrice@1s"),
+        ],
         "id": request_id,
     })
     .to_string()
@@ -1589,6 +1856,49 @@ fn spawn_binance_market_ws_with_endpoint(
     base_backoff: Duration,
 ) {
     tokio::spawn(async move {
+        if endpoint.contains("binance.com") {
+            let oi_symbol = symbol.clone();
+            let oi_tx = tx.clone();
+            let mut oi_cancel = cancel_rx.clone();
+            tokio::spawn(async move {
+                let client = match reqwest::Client::builder()
+                    .timeout(Duration::from_secs(8))
+                    .build()
+                {
+                    Ok(c) => c,
+                    Err(_) => return,
+                };
+                let url = format!("https://fapi.binance.com/fapi/v1/openInterest?symbol={oi_symbol}");
+                let mut ticker = interval(Duration::from_secs(15));
+                loop {
+                    tokio::select! {
+                        _ = wait_for_cancel(&mut oi_cancel) => return,
+                        _ = ticker.tick() => {
+                            if oi_tx.is_closed() {
+                                return;
+                            }
+                            if let Ok(resp) = client.get(&url).send().await {
+                                if let Ok(text) = resp.text().await {
+                                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
+                                        if let Some(oi) = val.get("openInterest").and_then(json_as_f64) {
+                                            let ts_ms = val.get("time").and_then(json_as_u64).unwrap_or_else(|| epoch_secs() * 1_000);
+                                            let synth = serde_json::json!({
+                                                "e": "openInterestPoll",
+                                                "E": ts_ms,
+                                                "openInterest": oi,
+                                            }).to_string();
+                                            if oi_tx.send(StreamFeedInput::Text(synth)).await.is_err() {
+                                                return;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
         let mut attempt: u32 = 0;
         let mut had_degraded = false;
         loop {
@@ -2260,7 +2570,7 @@ mod tests {
         assert_eq!(bm_json["params"][0], "btcusdt@aggTrade");
 
         let gate_frames = build_subscribe_frames("gateio", "BTC_USDT", 100, 7).unwrap();
-        assert_eq!(gate_frames.len(), 3);
+        assert_eq!(gate_frames.len(), 4);
         let g0: serde_json::Value = serde_json::from_str(&gate_frames[0]).unwrap();
         assert_eq!(g0["channel"], "futures.trades");
         assert_eq!(g0["event"], "subscribe");
@@ -3008,5 +3318,34 @@ mod tests {
             assert!(!matches!(item, StreamFeedInput::SecondaryDegraded(_)));
         }
         server.abort();
+    }
+
+    #[test]
+    fn decodes_liquidations_and_derivatives_across_venues() {
+        let mut bin = VenueStreamDecoder::new("binance", "BTCUSDT", "1m").unwrap();
+        let liq = bin.decode_text(r#"{"e":"forceOrder","E":1700000001000,"o":{"s":"BTCUSDT","S":"SELL","ap":"95000.0","z":"2.0","T":1700000001000}}"#).unwrap();
+        assert!(matches!(&liq[0], MarketStreamFrame::Liquidation { side, notional_usd, .. } if side == "sell" && (notional_usd - 190_000.0).abs() < 1e-6));
+        let mp = bin.decode_text(r#"{"e":"markPriceUpdate","E":1700000002000,"p":"95100.0","i":"95090.0","r":"0.0001","T":1700008000000}"#).unwrap();
+        assert!(matches!(&mp[0], MarketStreamFrame::Derivatives { funding_rate: Some(r), .. } if (r - 0.0001).abs() < 1e-9));
+        let oi = bin.decode_text(r#"{"e":"openInterestPoll","E":1700000003000,"openInterest":"84500.5"}"#).unwrap();
+        assert!(matches!(&oi[0], MarketStreamFrame::Derivatives { open_interest: Some(v), .. } if (v - 84500.5).abs() < 1e-6));
+
+        let mut byb = VenueStreamDecoder::new("bybit", "BTCUSDT", "1m").unwrap();
+        let bliq = byb.decode_text(r#"{"topic":"allLiquidation.BTCUSDT","ts":1700000004000,"data":[{"T":1700000004000,"s":"BTCUSDT","S":"Buy","v":"1.5","p":"96000"}]}"#).unwrap();
+        assert!(matches!(&bliq[0], MarketStreamFrame::Liquidation { side, qty, .. } if side == "buy" && (qty - 1.5).abs() < 1e-6));
+        let btick = byb.decode_text(r#"{"topic":"tickers.BTCUSDT","ts":1700000005000,"data":{"markPrice":"96010","fundingRate":"0.0002","openInterest":"50000"}}"#).unwrap();
+        assert!(matches!(&btick[0], MarketStreamFrame::Derivatives { open_interest: Some(50000.0), funding_rate: Some(0.0002), .. }));
+
+        let mut okx = VenueStreamDecoder::new("okx", "BTC-USDT-SWAP", "1m").unwrap();
+        let oliq = okx.decode_text(r#"{"arg":{"channel":"liquidation-orders"},"data":[{"instId":"BTC-USDT-SWAP","details":[{"bkPx":"94500","sz":"3","side":"sell","ts":"1700000006000"}]}]}"#).unwrap();
+        assert!(matches!(&oliq[0], MarketStreamFrame::Liquidation { price, qty, .. } if (price - 94500.0).abs() < 1e-6 && (qty - 3.0).abs() < 1e-6));
+        let ooi = okx.decode_text(r#"{"arg":{"channel":"open-interest"},"data":[{"oiCcy":"12345.6","ts":"1700000007000"}]}"#).unwrap();
+        assert!(matches!(&ooi[0], MarketStreamFrame::Derivatives { open_interest: Some(v), .. } if (v - 12345.6).abs() < 1e-6));
+        let ofr = okx.decode_text(r#"{"arg":{"channel":"funding-rate"},"data":[{"fundingRate":"0.00015","fundingTime":"1700000008000","nextFundingTime":"1700028800000"}]}"#).unwrap();
+        assert!(matches!(&ofr[0], MarketStreamFrame::Derivatives { funding_rate: Some(r), .. } if (r - 0.00015).abs() < 1e-9));
+
+        let mut gate = VenueStreamDecoder::new("gateio", "BTC_USDT", "1m").unwrap();
+        let gt = gate.decode_text(r#"{"event":"update","channel":"futures.tickers","time_ms":1700000009000,"result":[{"mark_price":"95000","index_price":"94990","funding_rate":"0.0001","total_size":"990000"}]}"#).unwrap();
+        assert!(matches!(&gt[0], MarketStreamFrame::Derivatives { open_interest: Some(990000.0), .. }));
     }
 }

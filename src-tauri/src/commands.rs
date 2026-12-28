@@ -769,6 +769,23 @@ pub fn compute_open_levels(
 }
 
 #[tauri::command]
+pub fn compute_footprint_candles(
+    window: WebviewWindow,
+    trades: Vec<zt_core::order_flow::OrderFlowTradeInput>,
+    interval_ms: i64,
+    tick_size: f64,
+    imbalance_ratio: Option<f64>,
+) -> Result<Vec<zt_core::footprint::FootprintCandle>, String> {
+    ensure_local_window(&window)?;
+    zt_core::footprint::compute_footprint_candles(
+        &trades,
+        interval_ms,
+        tick_size,
+        imbalance_ratio.unwrap_or(3.0),
+    )
+}
+
+#[tauri::command]
 pub fn stop_market_stream(
     app: tauri::AppHandle,
     window: WebviewWindow,

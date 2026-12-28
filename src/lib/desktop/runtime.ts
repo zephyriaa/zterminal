@@ -265,7 +265,9 @@ export type MarketStreamFrame =
   | { kind: "trade"; venue: string; symbol: string; price: number; qty: number; isBuyerMaker: boolean; tsMs: number }
   | { kind: "book"; venue: string; symbol: string; bids: [number, number][]; asks: [number, number][]; tsMs: number }
   | { kind: "bar"; venue: string; symbol: string; interval: string; time: number; open: number; high: number; low: number; close: number; volume: number; closed: boolean }
-  | { kind: "status"; venue: string; symbol: string; state: string; detail?: string | null };
+  | { kind: "status"; venue: string; symbol: string; state: string; detail?: string | null }
+  | { kind: "liquidation"; venue: string; symbol: string; side: string; price: number; qty: number; notionalUsd: number; tsMs: number }
+  | { kind: "derivatives"; venue: string; symbol: string; markPrice?: number | null; indexPrice?: number | null; fundingRate?: number | null; nextFundingMs?: number | null; openInterest?: number | null; tsMs: number };
 
 export interface StreamMarketDataRequest {
   symbol: string;
@@ -526,6 +528,43 @@ export async function computeOpenLevelsNative(
   return invokeTauri<OpenLevelOutput[]>("compute_open_levels", {
     bars,
     utcOffsetMinutes,
+  });
+}
+
+export interface FootprintPriceLevelNative {
+  price: number;
+  buyVol: number;
+  sellVol: number;
+  delta: number;
+  buyImbalance: boolean;
+  sellImbalance: boolean;
+}
+
+export interface FootprintCandleNative {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  totalBuy: number;
+  totalSell: number;
+  delta: number;
+  pocPrice: number;
+  levels: FootprintPriceLevelNative[];
+}
+
+export async function computeFootprintCandlesNative(request: {
+  trades: OrderFlowTradeInput[];
+  intervalMs: number;
+  tickSize: number;
+  imbalanceRatio?: number | null;
+}): Promise<FootprintCandleNative[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<FootprintCandleNative[]>("compute_footprint_candles", {
+    trades: request.trades,
+    intervalMs: request.intervalMs,
+    tickSize: request.tickSize,
+    ...(request.imbalanceRatio !== undefined ? { imbalanceRatio: request.imbalanceRatio } : {}),
   });
 }
 

@@ -16,7 +16,7 @@ import {
   type StreamListener,
   type StreamState,
 } from "./public-stream";
-import type { DepthEvent, DepthLevel, FeedHealth, QuoteEvent, TradeEvent } from "./types";
+import type { DepthEvent, DepthLevel, DerivativesEvent, FeedHealth, LiquidationEvent, QuoteEvent, TradeEvent } from "./types";
 
 const EXCHANGE_BY_VENUE: Record<MarketStreamVenue, "BINANCE" | "GATEIO" | "BYBIT" | "OKX"> = {
   binance: "BINANCE",
@@ -275,6 +275,52 @@ export class DesktopMarketDataProvider {
         askSize: asks[0][1],
       };
       this.emitEvent(symbol, quoteEvent);
+      return;
+    }
+
+    if (frame.kind === "liquidation") {
+      const seqKey = `${this.provider}:${symbol}`;
+      const sequence = (DesktopMarketDataProvider.tradeSequences.get(seqKey) ?? 0) + 1;
+      DesktopMarketDataProvider.tradeSequences.set(seqKey, sequence);
+      const liqEvent: LiquidationEvent = {
+        type: "liquidation",
+        provider: this.provider,
+        environment: "live",
+        symbol,
+        exchange: EXCHANGE_BY_VENUE[this.provider],
+        timestamp: frame.tsMs,
+        sequence,
+        side: frame.side === "buy" ? "buy" : "sell",
+        quantity: frame.qty,
+        filledQuantity: frame.qty,
+        averagePrice: frame.price,
+        lastFilledPrice: frame.price,
+      };
+      this.emitEvent(symbol, liqEvent);
+      return;
+    }
+
+    if (frame.kind === "derivatives") {
+      const derivEvent: DerivativesEvent = {
+        type: "derivatives",
+        provider: this.provider,
+        environment: "live",
+        symbol,
+        exchange: EXCHANGE_BY_VENUE[this.provider],
+        timestamp: frame.tsMs,
+        ...(frame.markPrice != null ? { markPrice: frame.markPrice } : {}),
+        ...(frame.indexPrice != null ? { indexPrice: frame.indexPrice } : {}),
+        ...(frame.fundingRate != null ? { fundingRate: frame.fundingRate } : {}),
+        ...(frame.nextFundingMs != null ? { nextFundingTime: frame.nextFundingMs } : {}),
+        ...(frame.openInterest != null
+          ? {
+              openInterest: frame.openInterest,
+              openInterestTimestamp: frame.tsMs,
+              openInterestStatus: "live" as const,
+            }
+          : {}),
+      };
+      this.emitEvent(symbol, derivEvent);
     }
   }
 
