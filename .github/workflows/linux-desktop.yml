@@ -150,3 +150,40 @@ jobs:
             src-tauri/target/release/bundle/appimage/*.AppImage
             SHA256SUMS-appimage.txt
           if-no-files-found: error
+
+  publish-release:
+    name: Publish Linux Preview Release
+    needs: [linux-deb]
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download verified .deb artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: zterminal-linux-deb
+          path: release-assets
+
+      - name: Generate checksum and publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          DEB_PATH="$(ls release-assets/*.deb | head -n 1)"
+          DEB_FILE="$(basename "$DEB_PATH")"
+          (cd release-assets && sha256sum "$DEB_FILE" > "${DEB_FILE}.sha256")
+          NOTES_ARGS=()
+          if [ -f "docs/releases/${TAG}.md" ]; then
+            NOTES_ARGS=(--notes-file "docs/releases/${TAG}.md")
+          else
+            NOTES_ARGS=(--generate-notes)
+          fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
+            --title "ZTerminal Linux Desktop Preview ${TAG#desktop-v}" \
+            "${NOTES_ARGS[@]}" \
+            --prerelease
+          gh release upload "$TAG" "$DEB_PATH" "release-assets/${DEB_FILE}.sha256" --clobber

@@ -79,6 +79,7 @@ export const AUTHORITATIVE_REST_ROUTES: ExpectedRoute[] = [
   { path: "/api/cloud/workspaces", methods: ["GET", "POST", "DELETE"], description: "Cloud workspace CRUD with revision lock" },
   { path: "/api/user/profile", methods: ["GET", "PATCH"], description: "User identity and avatar" },
   { path: "/api/releases/helper", methods: ["GET"], description: "Windows helper release metadata" },
+  { path: "/api/releases/linux", methods: ["GET"], description: "Linux desktop preview release metadata" },
   { path: "/api/releases/windows", methods: ["GET"], description: "Windows desktop release metadata" },
   { path: "/api/research/[...path]", methods: ["POST"], description: "Python research proxy" },
   { path: "/api/research-data", methods: ["GET"], description: "Historical dataset downloader" },

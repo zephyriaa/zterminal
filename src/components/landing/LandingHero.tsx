@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
 import { ProductFigure } from "./ProductFigure";
 import { captures } from "./landing-content";
 import { HeroAtmosphere } from "./HeroAtmosphere";
@@ -10,28 +11,48 @@ export function LandingHero() {
       <HeroAtmosphere />
       <div className={styles.heroAtmosphere} aria-hidden="true">
         <div className={styles.lightVault} />
-        <div className={styles.lightBeam} />
         <div className={styles.lightHorizon} />
-        <div className={styles.sceneGrain} />
       </div>
       <div className={styles.heroCopy}>
-        <p className={styles.eyebrow}><span className={styles.signal} aria-hidden="true" />A market research environment</p>
-        <h1 id="hero-heading" className={styles.heroTitle}><span>See Further.</span><em>Guess Less.</em></h1>
-        <p className={styles.heroLead}>Charts, Python strategies, backtesting and analysis.<br className={styles.desktopBreak} /> One local-first workspace for the entire research loop.</p>
+        <p className={styles.eyebrow}>Web &amp; Linux Preview · 0.2.1</p>
+        <h1 id="hero-heading" className={styles.heroTitle}>
+          <span>See Further.</span>
+          <em>Guess Less.</em>
+        </h1>
+        <p className={styles.heroLead}>
+          Charts, order flow context, and local Python backtesting in one workstation.
+          Start in your browser or inspect the 0.2.1 Linux desktop preview.
+        </p>
         <div className={styles.actions}>
-          <Link href="/workspaces" className={styles.primaryButton}>Open ZTerminal<span aria-hidden="true">↗</span></Link>
-          <a href="#research-loop" className={styles.textLink}>Explore the workflow<span aria-hidden="true">↓</span></a>
+          <Link href="/workspaces" className={styles.primaryButton}>
+            Open Web Terminal
+            <span aria-hidden="true">↗</span>
+          </Link>
+          {!IS_DESKTOP_EXPORT && (
+            <Link href="/download" className={styles.secondaryButton}>
+              Download Desktop Preview
+              <span aria-hidden="true">↓</span>
+            </Link>
+          )}
         </div>
-        <p className={styles.heroNote}>Web terminal available<span aria-hidden="true">/</span>Python runs on your machine</p>
+        <p className={styles.heroNote}>
+          Browser workspace live<span aria-hidden="true">·</span>Linux .deb amd64 preview<span aria-hidden="true">·</span>Local Python 3.12+ engine
+        </p>
       </div>
       <div className={`${styles.heroStage} ${styles.container}`}>
-        <div className={styles.stageLight} aria-hidden="true" />
-        <ProductFigure capture={captures.workspace} hero />
+        <ProductFigure capture={captures.desktopSample} hero />
       </div>
       <div className={`${styles.proposition} ${styles.container}`}>
-        <p className={styles.eyebrow}>One environment. A continuous process.</p>
-        <p>Most trading research is fragmented.<br /><span>Keep the question, the code and the evidence together.</span></p>
-        <div className={styles.tenets}><span>Market context</span><span>Standard Python</span><span>Traceable research</span></div>
+        <p className={styles.eyebrow}>One environment. Local evidence.</p>
+        <p>
+          Most trading research splits charting, code, and reports across separate tools.{" "}
+          <span>ZTerminal keeps the dataset, strategy, and archived fills together.</span>
+        </p>
+        <div className={styles.tenets}>
+          <span>Offline sample workspace</span>
+          <span>Standard Python &amp; vectorbt</span>
+          <span>SHA-256 run provenance</span>
+        </div>
       </div>
     </section>
   );

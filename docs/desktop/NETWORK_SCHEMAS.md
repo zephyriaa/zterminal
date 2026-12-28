@@ -18,7 +18,7 @@
    - [2.7 Institutional Connectors (`/api/connectors/rithmic`)](#27-institutional-connectors)
    - [2.8 Macroeconomic Calendar (`/api/economic-calendar`)](#28-macroeconomic-calendar)
    - [2.9 Quantitative Research Engine Proxy (`/api/research-data`, `/api/research-instrument`, `/api/research/[...path]`)](#29-quantitative-research-engine-proxy)
-   - [2.10 Binary Releases Distribution (`/api/releases/helper`, `/api/releases/windows`)](#210-binary-releases-distribution)
+   - [2.10 Binary Releases Distribution (`/api/releases/helper`, `/api/releases/linux`, `/api/releases/windows`)](#210-binary-releases-distribution)
    - [2.11 Architectural Tombstones & Retired Routes (`/api/backtest`, `/api/strategy`)](#211-architectural-tombstones--retired-routes)
 3. [Socket.IO Market Data Gateway (`mini-services/market-data`)](#3-socketio-market-data-gateway)
    - [3.1 Architecture, Transport, and CORS Policy](#31-architecture-transport-and-cors-policy)
@@ -759,6 +759,35 @@ The native authentication subsystem allows native desktop applications to secure
     "version": "1.4.2",
     "downloadUrl": "https://releases.zterminal.com/desktop/ZTerminal-Setup-1.4.2.exe",
     "checksum": "sha256:4a8c...1e"
+  }
+  ```
+
+#### 22b. `GET /api/releases/linux`
+- **File**: `src/app/api/releases/linux/route.ts`
+- **Description**: Returns fail-closed download metadata for the Linux desktop preview package (`ZTERMINAL_LINUX_RELEASE_PUBLISH_ENABLED`, `ZTERMINAL_LINUX_RELEASE_MANIFEST_JSON`, `ZTERMINAL_LINUX_RELEASE_ALLOWED_HOSTS`).
+- **Success Response (200 OK)**:
+  ```json
+  {
+    "available": true,
+    "platform": "linux",
+    "architecture": "amd64",
+    "channel": "preview",
+    "format": "deb",
+    "version": "0.2.1",
+    "filename": "ZTerminal_0.2.1_amd64.deb",
+    "download_url": "https://github.com/zephyriaa/zterminal/releases/download/desktop-v0.2.1/ZTerminal_0.2.1_amd64.deb",
+    "checksum_url": "https://github.com/zephyriaa/zterminal/releases/download/desktop-v0.2.1/ZTerminal_0.2.1_amd64.deb.sha256",
+    "release_notes_url": "https://github.com/zephyriaa/zterminal/releases/tag/desktop-v0.2.1",
+    "sha256": "902b52d1cf4351f168d903a4eec23940a2fd2bc7b101d0a03d74d5f27e309712",
+    "size_bytes": 21858234,
+    "signed": false
+  }
+  ```
+- **Unavailable Response (503 Service Unavailable)**:
+  ```json
+  {
+    "available": false,
+    "reason": "LINUX_RELEASE_PUBLISHING_DISABLED"
   }
   ```
 

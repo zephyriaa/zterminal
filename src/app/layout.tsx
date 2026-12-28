@@ -20,14 +20,14 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#060914",
+  themeColor: "#0b0c0e",
 };
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://zterminal.dpdns.org"),
-  title: "ZTerminal — See Further. Guess Less.",
+  title: "ZTerminal — Web Trading Terminal & Linux Desktop Preview",
   description:
-    "See Further. Guess Less. A market research workspace for charting, Python strategy research, backtesting, and evidence-led decisions.",
+    "See Further. Guess Less. Quantitative charting, order flow context, and local Python backtesting in your browser or the ZTerminal 0.2.1 Linux desktop preview.",
   keywords: [
     "Z Terminal",
     "quantitative trading",

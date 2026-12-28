@@ -14,8 +14,8 @@ export function HeroAtmosphere() {
     const pointer = window.matchMedia("(hover: hover) and (pointer: fine)");
     let frame = 0;
     let visible = true;
-    let lightX = 62;
-    let lightY = 32;
+    let lightX = 50;
+    let lightY = 18;
     const paint = () => {
       frame = 0;
       if (!visible || !motion.matches || document.hidden) return;
@@ -29,11 +29,11 @@ export function HeroAtmosphere() {
     const move = (event: PointerEvent) => {
       if (!pointer.matches || !motion.matches) return;
       const bounds = scene.getBoundingClientRect();
-      lightX = 56 + (event.clientX - bounds.left) / bounds.width * 12;
-      lightY = 26 + Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) * 12;
+      lightX = 44 + (event.clientX - bounds.left) / bounds.width * 12;
+      lightY = 12 + Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) * 12;
       schedule();
     };
-    const reset = () => { lightX = 62; lightY = 32; schedule(); };
+    const reset = () => { lightX = 50; lightY = 18; schedule(); };
     const configure = () => {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;

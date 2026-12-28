@@ -13,6 +13,7 @@ const PARKED_ROUTES = [
   "src/app/workspaces/[id]",
   "src/app/healthz",
   "src/app/native",
+  "src/app/docs/linux",
   "src/app/docs/windows",
   "src/app/robots.ts",
   "src/app/sitemap.ts",

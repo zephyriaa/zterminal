@@ -1,75 +1,82 @@
-/* Public site design system tokens — Scoped strictly to .publicScope */
+/* Public site design system tokens — Graphite & silver palette, scoped to .publicScope */
 .publicScope {
-  /* Surfaces & Canvas */
-  --public-bg: #090a10;
-  --public-bg-soft: #0d0e16;
-  --public-surface: rgba(24, 20, 33, 0.78);
-  --public-surface-card: rgba(18, 16, 25, 0.75);
-  --public-surface-card-hover: rgba(35, 28, 47, 0.85);
-  --public-surface-raised: rgba(30, 25, 40, 0.92);
-  --public-surface-inset: #0c0b13;
-  --public-surface-header: #17121f;
+  /* Graphite Surfaces & Canvas */
+  --public-bg: #0b0c0e;
+  --public-bg-soft: #101216;
+  --public-surface: rgba(19, 21, 26, 0.88);
+  --public-surface-card: #13151a;
+  --public-surface-card-hover: #191c22;
+  --public-surface-raised: #1d2027;
+  --public-surface-inset: #0e1014;
+  --public-surface-header: #16181e;
 
-  /* Restrained Liquid Glass System */
-  --public-glass-bg: rgba(24, 19, 33, 0.75);
-  --public-glass-bg-hover: rgba(36, 27, 50, 0.88);
-  --public-glass-border: rgba(197, 161, 230, 0.16);
-  --public-glass-border-focus: rgba(192, 147, 245, 0.42);
+  /* Neutral Glass Chrome */
+  --public-glass-bg: rgba(19, 21, 26, 0.82);
+  --public-glass-bg-hover: rgba(28, 31, 38, 0.92);
+  --public-glass-border: rgba(255, 255, 255, 0.12);
+  --public-glass-border-focus: rgba(245, 245, 247, 0.34);
   --public-glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
-  --public-glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+  --public-glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
 
-  /* Typography Colors */
-  --public-ink: #f0eff5;
-  --public-copy: #a8a8b9;
-  --public-muted: #9292a5;
-  --public-subtle: #686475;
+  /* Typography Colors (WCAG AA on #0b0c0e and #13151a) */
+  --public-ink: #f5f5f7;
+  --public-copy: #a8adb7;
+  --public-muted: #8a909c;
+  --public-subtle: #666c78;
 
-  /* Accents */
-  --public-violet: #9061d1;
-  --public-violet-dark: #69429f;
-  --public-violet-glow: rgba(101, 39, 228, 0.22);
-  --public-lilac: #b5a2e8;
-  --public-lilac-subtle: rgba(192, 147, 245, 0.12);
-  --public-lilac-badge-bg: rgba(101, 39, 228, 0.16);
-  --public-lilac-badge-border: rgba(192, 147, 245, 0.32);
-  --public-cyan: #03ddd1;
-  --public-amber: #d6b87c;
-  --public-amber-bg: rgba(214, 184, 124, 0.1);
-  --public-amber-border: rgba(214, 184, 124, 0.25);
+  /* Silver Control Tokens */
+  --public-silver: #eceef2;
+  --public-silver-hover: #ffffff;
+  --public-silver-ink: #0b0c0e;
+
+  /* Neutral Aliases (keeps legacy variable references strictly monochrome) */
+  --public-violet: #d8dce3;
+  --public-violet-dark: #a6acb8;
+  --public-violet-glow: rgba(255, 255, 255, 0.06);
+  --public-lilac: #c7ccd4;
+  --public-lilac-subtle: rgba(255, 255, 255, 0.06);
+  --public-lilac-badge-bg: rgba(255, 255, 255, 0.07);
+  --public-lilac-badge-border: rgba(255, 255, 255, 0.16);
+
+  /* Semantic State Colors Only */
+  --public-cyan: #c7ccd4;
+  --public-amber: #e2b86b;
+  --public-amber-bg: rgba(226, 184, 107, 0.1);
+  --public-amber-border: rgba(226, 184, 107, 0.28);
   --public-green: #34d399;
   --public-red: #f87171;
 
   /* Hairlines & Grid Rules */
-  --public-line: rgba(197, 176, 222, 0.16);
-  --public-line-soft: rgba(197, 176, 222, 0.1);
-  --public-line-subtle: rgba(197, 176, 222, 0.06);
-  --public-line-focus: rgba(192, 147, 245, 0.45);
+  --public-line: rgba(255, 255, 255, 0.11);
+  --public-line-soft: rgba(255, 255, 255, 0.07);
+  --public-line-subtle: rgba(255, 255, 255, 0.045);
+  --public-line-focus: rgba(245, 245, 247, 0.45);
 
   /* Layout, Spacing & Container */
-  --public-gutter: clamp(20px, 5vw, 80px);
-  --public-content: min(1280px, calc(100% - (var(--public-gutter) * 2)));
+  --public-gutter: clamp(20px, 5vw, 72px);
+  --public-content: min(1240px, calc(100% - (var(--public-gutter) * 2)));
   --public-max-reading: 820px;
   --public-header-height: 60px;
 
   /* Corner Radii */
-  --public-radius: 6px;
-  --public-radius-sm: 4px;
-  --public-radius-xs: 2px;
+  --public-radius: 10px;
+  --public-radius-sm: 8px;
+  --public-radius-xs: 6px;
 
   /* Depth & Layering */
-  --public-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.35);
-  --public-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --public-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.3);
+  --public-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
 
   /* Motion & Timing System Tokens */
   --public-instant: 140ms;
-  --public-fast: 200ms;
-  --public-normal: 520ms;
-  --public-slow: 720ms;
-  --public-hero-duration: 900ms;
+  --public-fast: 180ms;
+  --public-normal: 440ms;
+  --public-slow: 600ms;
+  --public-hero-duration: 720ms;
   --public-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --public-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --public-exit: cubic-bezier(0.4, 0, 1, 1);
-  --public-reveal-distance: 16px;
+  --public-reveal-distance: 14px;
 
   /* Shared Motion Canonical Aliases */
   --motion-instant: var(--public-instant);
@@ -81,12 +88,12 @@
   --ease-standard: var(--public-standard);
   --ease-exit: var(--public-exit);
   --distance-control: 2px;
-  --distance-card: 16px;
-  --distance-hero: 28px;
+  --distance-card: 14px;
+  --distance-hero: 22px;
 
   /* Fonts */
   --public-font-sans: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --public-font-serif: Georgia, "Times New Roman", serif;
+  --public-font-serif: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --public-font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Base Document Properties */
@@ -105,18 +112,24 @@
 }
 
 .publicScope :where(a, button):focus-visible {
-  outline: 2px solid var(--public-lilac);
-  outline-offset: 4px;
+  outline: 2px solid var(--public-silver);
+  outline-offset: 3px;
 }
 
 .publicScope ::selection {
-  background: #6432a7;
+  background: rgba(236, 238, 242, 0.22);
   color: #ffffff;
 }
 
-.publicScope :is(a, button) { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.publicScope :is(a, button) {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
 .publicScope main :is(a, button)[data-pressed="true"],
-.publicScope footer a[data-pressed="true"] { transform: translateY(1px) scale(.985); opacity: .88; }
+.publicScope footer a[data-pressed="true"] {
+  transform: translateY(1px) scale(0.985);
+  opacity: 0.9;
+}
 .publicScope [data-public-intro] {
   animation: public-content-reveal var(--public-normal) var(--public-ease) both;
 }
@@ -127,31 +140,23 @@
   to { opacity: 1; transform: none; }
 }
 @keyframes public-image-reveal {
-  from { opacity: 0; transform: translateY(var(--public-reveal-distance)) scale(.992); clip-path: inset(0 0 4% 0 round 6px); }
-  to { opacity: 1; transform: none; clip-path: inset(0 round 6px); }
+  from { opacity: 0; transform: translateY(var(--public-reveal-distance)) scale(0.994); clip-path: inset(0 0 3% 0 round 10px); }
+  to { opacity: 1; transform: none; clip-path: inset(0 round 10px); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .publicScope [data-reveal-state="pending"] { opacity: 0; }
-  .publicScope [data-reveal-state="shown"]:not([data-public-reveal="group"]) {
-    animation: public-content-reveal var(--public-normal) var(--public-ease) var(--reveal-delay, 0s) both;
-  }
-  .publicScope [data-public-reveal="image"][data-reveal-state="shown"] {
-    animation-name: public-image-reveal;
-    animation-duration: var(--public-slow);
-  }
-  .publicScope [data-public-reveal="group"][data-reveal-state="shown"] > [data-reveal-item] {
-    animation: public-content-reveal var(--public-normal) var(--public-ease) both;
-    animation-delay: calc(var(--reveal-delay, 0s) + var(--reveal-index, 0) * var(--reveal-step, .08s));
+  .publicScope [data-public-reveal],
+  .publicScope [data-reveal-item] {
+    opacity: 1;
   }
 }
 @media (max-width: 860px), (pointer: coarse) {
   .publicScope {
-    --public-normal: 400ms;
-    --public-slow: 500ms;
-    --public-hero-duration: 580ms;
+    --public-normal: 340ms;
+    --public-slow: 420ms;
+    --public-hero-duration: 500ms;
     --public-reveal-distance: 8px;
   }
-  .publicScope [data-public-reveal] { --reveal-delay: 0s !important; --reveal-step: .04s !important; }
+  .publicScope [data-public-reveal] { --reveal-delay: 0s !important; --reveal-step: 0.04s !important; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -171,9 +176,9 @@
   .publicScope :is(a, button):hover > span { transform: none !important; }
 }
 
-/* Native anchors remain smooth without JavaScript; Lenis owns desktop wheel input. */
+/* Native anchors remain smooth without JavaScript. */
 html:has(.publicScope) { scroll-behavior: smooth; }
-.publicScope :where(section[id], article[id], h2[id], h3[id]) { scroll-margin-top: 100px; }
+.publicScope :where(section[id], article[id], h2[id], h3[id]) { scroll-margin-top: 96px; }
 .publicScope pre { overscroll-behavior: contain; }
 @media (prefers-reduced-motion: reduce) {
   html:has(.publicScope) { scroll-behavior: auto; }

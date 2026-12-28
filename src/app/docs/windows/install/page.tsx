@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { publicHelperRelease } from "@/lib/releases/helper-release";
 import { publicWindowsRelease } from "@/lib/releases/windows-release";
 import styles from "../../docs.module.css";
 
@@ -7,7 +8,8 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Installing ZTerminal on Windows — Documentation",
-  description: "Official ZTerminal Windows installation, package verification, and security guidelines.",
+  description:
+    "Current ZTerminal Windows Python Research Helper availability, signed desktop installer status, and SHA-256 verification guidelines.",
 };
 
 function Arrow() {
@@ -16,97 +18,121 @@ function Arrow() {
 
 export default function WindowsInstallationGuide() {
   const release = publicWindowsRelease();
+  const helper = publicHelperRelease();
 
   return (
     <article className={styles.docArticle}>
       <Link href="/docs" className={styles.backLink}>← Documentation index</Link>
 
-      <p className={styles.eyebrow}>ZTERMINAL FOR WINDOWS</p>
+      <p className={styles.eyebrow}>ZTerminal for Windows</p>
       <h1 className={styles.docTitle}>
-        Installing ZTerminal{" "}
-        <em>on Windows.</em>
+        Installing ZTerminal <em>on Windows.</em>
       </h1>
       <p className={styles.docLead}>
-        This guide is the official reference for verified ZTerminal Windows releases. It clearly distinguishes verified public releases from desktop work in active development.
+        Windows ships as two separate artifacts: the portable Python Research Helper for browser
+        backtesting, and the signed native Windows desktop workstation (in preparation). Looking for
+        Linux? See the <Link href="/docs/linux/install" className={styles.textLink}>Linux installation guide</Link>.
       </p>
 
-      {/* RELEASE STATUS CARD */}
+      {/* WINDOWS HELPER STATUS */}
       <section className={styles.statusBox}>
         <div className={styles.statusBoxHeader}>
-          <span className={styles.statusLabel}>CURRENT RELEASE STATUS</span>
+          <span className={styles.statusLabel}>Python Research Helper (x64)</span>
           <span className={styles.statusChannel}>
-            {release.available ? `CHANNEL: ${release.channel}` : "CHANNEL: PRE-RELEASE"}
+            {helper.available ? `Version: ${helper.version}` : "Not configured"}
+          </span>
+        </div>
+        {helper.available ? (
+          <div>
+            <h2 className={styles.statusHeading}>Helper {helper.version} is available for Windows x64.</h2>
+            <p className={styles.statusText}>
+              Use this portable archive alongside the Web Terminal to run Python/vectorbt backtests
+              locally on your Windows machine. SHA-256: <code>{helper.sha256}</code>
+            </p>
+            <div className={styles.linkRow}>
+              <a href="/download/helper" className={styles.primaryButtonSmall}>
+                Download Windows Helper ↓
+              </a>
+              <Link href="/download#windows" className={styles.textLink}>
+                View full release status <Arrow />
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <h2 className={styles.statusHeading}>No Windows Helper manifest is configured here.</h2>
+            <p className={styles.statusText}>
+              Check the download page for live deployment status ({helper.reason.replaceAll("_", " ")}).
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* WINDOWS DESKTOP STATUS */}
+      <section className={styles.statusBox}>
+        <div className={styles.statusBoxHeader}>
+          <span className={styles.statusLabel}>Native Windows desktop installer</span>
+          <span className={styles.statusChannel}>
+            {release.available ? `Channel: ${release.channel}` : "In development"}
           </span>
         </div>
         {release.available ? (
           <div>
             <h2 className={styles.statusHeading}>ZTerminal {release.version} is available for Windows x64.</h2>
             <p className={styles.statusText}>
-              The official package is signed, versioned, and distributed through the verified ZTerminal route. Verify the publisher and SHA-256 hash before installation.
+              Signed, versioned, and verified. Confirm the publisher and SHA-256 hash before running
+              the MSIX installer.
             </p>
-            <div className={styles.statusActions}>
-              <Link href="/download" className={styles.primaryButtonSmall}>
-                Download ZTerminal <Arrow />
-              </Link>
+            <div className={styles.linkRow}>
+              <a href="/download/windows" className={styles.primaryButtonSmall}>
+                Download for Windows ↓
+              </a>
             </div>
           </div>
         ) : (
           <div>
             <h2 className={styles.statusHeading}>No signed public Windows installer is available yet.</h2>
             <p className={styles.statusText}>
-              ZTerminal will never ask users to run an unsigned or unverified development binary. Windows compatibility, verified publisher signatures, benchmark metrics, and release notes will be published before the first installer is enabled.
+              ZTerminal does not ask users to install an unsigned Windows desktop binary. Publisher
+              signing, checksums, and release notes are being completed before public release.
             </p>
             <div className={styles.statusDetail}>
-              STATUS CODE: <code>{release.reason.replaceAll("_", " ")}</code>
+              Status code: <code>{release.reason.replaceAll("_", " ")}</code>
             </div>
           </div>
         )}
       </section>
 
-      {/* VERIFIED RELEASE PROCEDURE */}
       <section data-public-reveal="content" className={styles.docSection}>
-        <h2 className={styles.sectionTitle}>Verified installation procedure</h2>
+        <h2 className={styles.sectionTitle}>Verify Windows checksums</h2>
         <p className={styles.sectionPara}>
-          When an official release becomes available, follow these security-first verification steps:
+          After downloading any Windows archive or installer from <code>/download</code>, verify its
+          SHA-256 hash in PowerShell or Command Prompt:
         </p>
-        <ol className={styles.stepList}>
-          <li>
-            <strong>Download only from the official release page:</strong> Never install binaries from third-party mirrors, forums, or unofficial repositories.
-          </li>
-          <li>
-            <strong>Confirm publisher signature:</strong> Right-click the downloaded <code>.msix</code> package, select Properties &gt; Digital Signatures, and verify the publisher identity.
-          </li>
-          <li>
-            <strong>Verify SHA-256 hash:</strong> Open PowerShell or Command Prompt and compute the cryptographic hash:
-            <pre className={styles.codeSnippet}><code>certutil -hashfile ZTerminal-Setup.msix SHA256</code></pre>
-            Ensure the output matches the published hash on the download page.
-          </li>
-          <li>
-            <strong>Complete the installation:</strong> Run the MSIX installer. Windows will handle sandboxed package registration and local permissions.
-          </li>
-        </ol>
-      </section>
-
-      {/* UPDATES & PERSISTENCE */}
-      <section data-public-reveal="content" className={styles.docSection}>
-        <h2 className={styles.sectionTitle}>Updates, caching &amp; data persistence</h2>
-        <p className={styles.sectionPara}>
-          ZTerminal stores historical tick data, Parquet files, and strategy logs in standard local directories. Upgrades to the application binary preserve your research databases and configuration without loss.
-        </p>
-        <div className={styles.callout}>
-          <strong>User Data Isolation:</strong> Uninstalling the application binary does not delete your local Parquet data lake or private Python strategy scripts unless you explicitly remove the user directory.
+        <div className={styles.codeContainer}>
+          <div className={styles.codeBar}>
+            <span>powershell</span>
+            <span>SHA-256 check</span>
+          </div>
+          <pre className={styles.codeSnippet}>
+            <code>certutil -hashfile &lt;downloaded-file&gt; SHA256</code>
+          </pre>
         </div>
       </section>
 
-      {/* BROWSER WORKSPACE FALLBACK */}
       <section data-public-reveal="content" className={styles.docSection}>
         <h2 className={styles.sectionTitle}>Immediate browser workspace</h2>
         <p className={styles.sectionPara}>
-          While the Windows native client completes final package signing, the browser research terminal remains available for immediate exploration.
+          Explore charts, sample research, and saved workspaces immediately in the Web Terminal.
         </p>
-        <Link href="/terminal" className={styles.primaryButtonSmall}>
-          Launch web terminal <Arrow />
-        </Link>
+        <div className={styles.linkRow}>
+          <Link href="/workspaces" className={styles.primaryButtonSmall}>
+            Open Web Terminal <Arrow />
+          </Link>
+          <Link href="/docs/linux/install" className={styles.textLink}>
+            Linux installation guide →
+          </Link>
+        </div>
       </section>
     </article>
   );

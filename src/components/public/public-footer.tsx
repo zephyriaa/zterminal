@@ -13,28 +13,23 @@ export function PublicFooter() {
               <Image
                 src="/brand/app-icon.svg"
                 alt="ZTerminal brand mark"
-                width={80}
-                height={80}
+                width={56}
+                height={56}
                 unoptimized
                 className={styles.brandMarkImage}
               />
             </span>
-            <span className={styles.brandName}>
-              ZTERMINAL
-              <span className={styles.betaBadge} aria-label="Beta product">
-                BETA
-              </span>
-            </span>
+            <span className={styles.brandName}>ZTerminal</span>
           </div>
           <div className={styles.footerStatusIndicator}>
             <span className={styles.footerStatusDot} aria-hidden="true" />
-            <span>WEB TERMINAL AVAILABLE · LOCAL ENGINE PYTHON 3.11+</span>
+            <span>Web terminal live · Linux desktop preview 0.2.1</span>
           </div>
         </div>
 
         <div className={styles.footerColumns}>
           <div className={styles.footerCol}>
-            <p className={styles.footerColHeading}>PRODUCT</p>
+            <p className={styles.footerColHeading}>Product</p>
             <ul className={styles.footerColList}>
               <li>
                 <Link href="/">Overview</Link>
@@ -47,32 +42,37 @@ export function PublicFooter() {
               </li>
               {!IS_DESKTOP_EXPORT && (
                 <li>
-                  <Link href="/download">Windows workstation</Link>
+                  <Link href="/download">Download desktop</Link>
                 </li>
               )}
               <li>
-                <Link href="/workspaces">Open Web Terminal ↗</Link>
+                <Link href="/workspaces">Open Web Terminal</Link>
               </li>
             </ul>
           </div>
 
           <div className={styles.footerCol}>
-            <p className={styles.footerColHeading}>DOCUMENTATION</p>
+            <p className={styles.footerColHeading}>Documentation</p>
             <ul className={styles.footerColList}>
               <li>
                 <Link href="/docs">Docs overview</Link>
               </li>
-              <li>
-                <Link href="/docs/backtesting">Backtesting &amp; AI guide</Link>
-              </li>
-              <li>
-                <Link href="/docs/python-research">Python Research API</Link>
-              </li>
+              {!IS_DESKTOP_EXPORT && (
+                <li>
+                  <Link href="/docs/linux/install">Linux installation</Link>
+                </li>
+              )}
               {!IS_DESKTOP_EXPORT && (
                 <li>
                   <Link href="/docs/windows/install">Windows installation</Link>
                 </li>
               )}
+              <li>
+                <Link href="/docs/python-research">Python Research API</Link>
+              </li>
+              <li>
+                <Link href="/docs/backtesting">Backtesting &amp; AI guide</Link>
+              </li>
               <li>
                 <Link href="/docs/zscript">ZScript migration</Link>
               </li>
@@ -80,10 +80,10 @@ export function PublicFooter() {
           </div>
 
           <div className={styles.footerCol}>
-            <p className={styles.footerColHeading}>METHODOLOGY</p>
+            <p className={styles.footerColHeading}>Methodology</p>
             <ul className={styles.footerColList}>
               <li>
-                <Link href="/research#loop">6-stage empirical loop</Link>
+                <Link href="/research#loop">6-stage research loop</Link>
               </li>
               <li>
                 <Link href="/research#code-heading">Vectorized simulation</Link>
@@ -93,14 +93,14 @@ export function PublicFooter() {
               </li>
               {!IS_DESKTOP_EXPORT && (
                 <li>
-                  <Link href="/download#security-title">SHA-256 verification</Link>
+                  <Link href="/download#verification">SHA-256 verification</Link>
                 </li>
               )}
             </ul>
           </div>
 
           <div className={styles.footerCol}>
-            <p className={styles.footerColHeading}>SYSTEM</p>
+            <p className={styles.footerColHeading}>Platforms</p>
             <ul className={styles.footerColList}>
               <li>
                 <a
@@ -108,17 +108,17 @@ export function PublicFooter() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  GitHub Repository ↗
+                  GitHub repository ↗
                 </a>
               </li>
               <li>
-                <span className={styles.footerStaticItem}>Architecture: x64 Windows / Web</span>
+                <span className={styles.footerStaticItem}>Linux: .deb amd64 (0.2.1 preview)</span>
               </li>
               <li>
-                <span className={styles.footerStaticItem}>Runtime: Python 3.11+ / Rust</span>
+                <span className={styles.footerStaticItem}>Windows Helper: 1.2.0-preview.1</span>
               </li>
               <li>
-                <span className={styles.footerStaticItem}>Channel: Pre-release verification</span>
+                <span className={styles.footerStaticItem}>Runtime: Rust / Tauri v2 / Python 3.12+</span>
               </li>
             </ul>
           </div>
@@ -126,7 +126,7 @@ export function PublicFooter() {
 
         <div className={styles.footerBottom}>
           <div className={styles.footerSignoff}>
-            <p className={styles.footerQuote}>Research, with context.</p>
+            <p className={styles.footerQuote}>See Further. Guess Less.</p>
             <span className={styles.footerCopyright}>
               © {new Date().getFullYear()} ZTerminal. Open research platform.
             </span>

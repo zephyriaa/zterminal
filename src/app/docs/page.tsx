@@ -6,36 +6,48 @@ import styles from "./docs.module.css";
 
 export const metadata: Metadata = {
   title: "Documentation — ZTerminal",
-  description: "Official guides, Python research API reference, backtesting engine manual, and installation documents for ZTerminal.",
+  description:
+    "Official ZTerminal guides: Linux desktop installation, Windows Helper & status, Python Research API, backtesting manual, and ZScript migration.",
 };
 
 const GUIDES = [
-  {
-    title: "Backtesting & AI Strategy Guide",
-    tag: "AI STRATEGY AUTHORING",
-    description: "Empower your AI (ChatGPT, Claude, Cursor) to write vectorized Python strategies, configure backtest settings, and eliminate look-ahead bias.",
-    href: "/docs/backtesting",
-  },
-  {
-    title: "Python Research API",
-    tag: "STRATEGY DEVELOPMENT",
-    description: "Write Python strategies, run local research, and inspect reproducible backtest evidence.",
-    href: "/docs/python-research",
-  },
   ...(IS_DESKTOP_EXPORT
     ? []
     : [
         {
+          title: "Linux installation",
+          tag: "Desktop preview 0.2.1",
+          description:
+            "Install ZTerminal_0.2.1_amd64.deb, verify SHA-256, launch the app, and see what to expect when the local Python engine first starts.",
+          href: "/docs/linux/install",
+        },
+        {
           title: "Windows installation",
-          tag: "WORKSTATION SETUP",
-          description: "Verified release availability, code signing, cryptographic checksum verification, and native installation.",
+          tag: "Helper & desktop status",
+          description:
+            "Windows Python Research Helper download status, native desktop signing progress, and SHA-256 verification.",
           href: "/docs/windows/install",
         },
       ]),
   {
+    title: "Backtesting & AI Strategy Guide",
+    tag: "AI strategy authoring",
+    description:
+      "Write vectorized Python strategies, configure backtest assumptions, and eliminate look-ahead bias.",
+    href: "/docs/backtesting",
+  },
+  {
+    title: "Python Research API",
+    tag: "Strategy development",
+    description:
+      "Write Python strategies, run local research, and inspect reproducible backtest evidence.",
+    href: "/docs/python-research",
+  },
+  {
     title: "ZScript migration",
-    tag: "ARCHIVAL RECORD",
-    description: "Understand the move from legacy ZScript to standard Python, and how archived run records are preserved.",
+    tag: "Archival record",
+    description:
+      "Understand the move from legacy ZScript to standard Python, and how archived run records are preserved.",
     href: "/docs/zscript",
   },
 ];
@@ -43,13 +55,13 @@ const GUIDES = [
 export default function DocumentationPage() {
   return (
     <article className={styles.intro} data-public-intro="">
-      <p className={styles.eyebrow}>GETTING STARTED</p>
+      <p className={styles.eyebrow}>Documentation</p>
       <h1 className={styles.docTitle}>
-        A reference for{" "}
-        <em>your research.</em>
+        A reference for <em>your research.</em>
       </h1>
       <p className={styles.docLead}>
-        ZTerminal is a market research workspace in active development. These guides describe available workflows, data boundaries, execution models, and assumptions.
+        Guides covering ZTerminal installation on Linux and Windows, local Python execution,
+        backtesting assumptions, and reproducible archives.
       </p>
 
       <div className={styles.guideList}>

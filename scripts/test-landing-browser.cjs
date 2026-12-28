@@ -31,8 +31,8 @@ async function main() {
       const hero = page.locator('section[aria-labelledby="hero-heading"]');
       await hero.locator('img').waitFor();
       await page.waitForFunction(() => document.querySelector('section[aria-labelledby="hero-heading"] img')?.naturalWidth > 0);
-      assert.equal(await hero.getByRole('link', { name: 'Open ZTerminal', exact: true }).getAttribute('href'), '/terminal');
-      assert.equal(await hero.getByRole('link', { name: 'Explore the workflow', exact: true }).getAttribute('href'), '#research-loop');
+      assert.equal(await hero.getByRole('link', { name: 'Open Web Terminal', exact: true }).getAttribute('href'), '/workspaces');
+      assert.equal(await hero.getByRole('link', { name: 'Download Desktop Preview', exact: true }).getAttribute('href'), '/download');
       const geometry = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth, imageTop: document.querySelector('section[aria-labelledby="hero-heading"] img').getBoundingClientRect().top }));
       assert.equal(geometry.overflow, false, `Horizontal overflow at ${width}`);
       assert.ok(geometry.imageTop < 900, `Product appears too late at ${width}`);
@@ -72,7 +72,7 @@ async function main() {
         await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-hero-scene]')).getPropertyValue('--scene-travel').trim() === '0');
         assert.equal(await workflow.locator('[data-workflow-step="4"] img').isVisible(), true);
         assert.equal(await page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length), 0, 'Reduced motion still has running effects');
-        assert.equal(await hero.evaluate(el => getComputedStyle(el).getPropertyValue('--light-x').trim()), '62%', 'Reduced motion did not reset interactive lighting');
+        assert.equal(await hero.evaluate(el => getComputedStyle(el).getPropertyValue('--light-x').trim()), '50%', 'Reduced motion did not reset interactive lighting');
         await page.emulateMedia({ reducedMotion: 'no-preference' });
       } else {
         assert.equal(await workflow.getAttribute('data-enhanced'), null);
@@ -125,11 +125,11 @@ async function main() {
     assert.equal(await page.getByRole('link', { name: 'Skip to content' }).evaluate(el => el === document.activeElement), true);
     await page.keyboard.press('Enter');
     assert.equal(new URL(page.url()).hash, '#landing-main');
-    for (const route of ['/research', '/docs', '/docs/python-research', '/docs/windows/install', '/download', '/terminal?account=signin', '/page-that-does-not-exist']) {
+    for (const route of ['/research', '/docs', '/docs/python-research', '/docs/linux/install', '/docs/windows/install', '/download', '/terminal?account=signin', '/page-that-does-not-exist']) {
       const response = await page.goto(base + route, { waitUntil: 'domcontentloaded', timeout: 90000 });
       assert.equal(response.status(), route.includes('does-not-exist') ? 404 : 200, `Unexpected status for ${route}`);
       if (route.includes('/terminal')) {
-        await page.getByRole('button', { name: 'Open research account information' }).waitFor();
+        await page.getByRole('heading', { level: 1, name: /Workspaces/i }).waitFor();
       } else assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
       results.push({ route, status: response.status() });
     }

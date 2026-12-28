@@ -8,9 +8,14 @@ import styles from "./docs.module.css";
 
 const DOCS_NAV = [
   { href: "/docs", label: "Overview" },
+  ...(IS_DESKTOP_EXPORT
+    ? []
+    : [
+        { href: "/docs/linux/install", label: "Linux installation" },
+        { href: "/docs/windows/install", label: "Windows installation" },
+      ]),
   { href: "/docs/backtesting", label: "Backtesting & AI Guide" },
   { href: "/docs/python-research", label: "Python Research API" },
-  ...(IS_DESKTOP_EXPORT ? [] : [{ href: "/docs/windows/install", label: "Windows installation" }]),
   { href: "/docs/zscript", label: "ZScript migration" },
 ];
 
