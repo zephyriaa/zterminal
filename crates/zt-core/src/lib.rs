@@ -6,6 +6,7 @@
 //! normalized stream, reports sequence faults, and aggregates only observed
 //! events into bars. Missing intervals are never synthesized.
 
+pub mod alerts;
 pub mod footprint;
 pub mod indicators;
 pub mod open_levels;

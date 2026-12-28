@@ -2,10 +2,12 @@
 
 import * as React from "react";
 import {
-  Copy, Eye, EyeOff, GripVertical, Lock, Palette, Settings2,
+  Bell, BellRing, Copy, Eye, EyeOff, GripVertical, Lock, Palette, Settings2,
   Trash2, TrendingDown, TrendingUp, Unlock, X,
 } from "lucide-react";
 import type { DrawingObject, DrawingStyle } from "@/lib/chart/contracts";
+import { drawingToAlertCondition, useAlerts } from "@/stores/alerts";
+import { useWorkspace } from "@/stores/workspace";
 import { cn } from "@/lib/utils";
 
 const PRESET_TARGET_COLORS = [
@@ -107,6 +109,10 @@ export function DrawingInspector({
   const style = drawing.style;
   const isPositionTool = drawing.type === "long-position" || drawing.type === "short-position";
   const isLong = drawing.type === "long-position";
+  const symbol = useWorkspace((s) => s.symbol);
+  const alertRule = useAlerts((s) => s.rules.find((r) => r.drawingId === drawing.id && r.enabled));
+  const toggleDrawingAlert = useAlerts((s) => s.toggleDrawingAlert);
+  const canAlert = drawingToAlertCondition(drawing) !== null;
 
   const updateStyle = (patch: Partial<DrawingStyle>) => {
     onChange({ style: { ...style, ...patch } });
@@ -403,6 +409,19 @@ export function DrawingInspector({
         >
           {drawing.hidden ? <EyeOff /> : <Eye />}
         </button>
+
+        {/* Line-cross Alert toggle */}
+        {canAlert && (
+          <button
+            type="button"
+            className={cn("zt-floating-btn", alertRule && "is-active text-[#c4b5fd]")}
+            title={alertRule ? "Remove Line-Cross Alert" : "Create Line-Cross Alert"}
+            aria-label={alertRule ? "Remove line-cross alert" : "Create line-cross alert"}
+            onClick={() => void toggleDrawingAlert(symbol, drawing)}
+          >
+            {alertRule ? <BellRing /> : <Bell />}
+          </button>
+        )}
 
         {/* Duplicate */}
         <button

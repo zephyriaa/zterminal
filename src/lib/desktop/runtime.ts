@@ -658,3 +658,87 @@ export async function computeOrderFlowNative(request: {
     ...(request.bigTradeUsdThreshold !== undefined ? { bigTradeUsdThreshold: request.bigTradeUsdThreshold } : {}),
   });
 }
+
+export type CrossDirection = "above" | "below" | "either";
+
+export type AlertCondition =
+  | { kind: "horizontalCross"; level: number; direction: CrossDirection }
+  | { kind: "trendlineCross"; t1Ms: number; p1: number; t2Ms: number; p2: number; direction: CrossDirection };
+
+export interface PriceAlertRule {
+  id: string;
+  symbol: string;
+  name: string;
+  drawingId?: string | null;
+  condition: AlertCondition;
+  once: boolean;
+  enabled: boolean;
+  cooldownMs: number;
+  lastTriggeredMs?: number | null;
+  createdAtMs: number;
+}
+
+export interface AlertTriggerEvent {
+  ruleId: string;
+  symbol: string;
+  name: string;
+  drawingId?: string | null;
+  triggerPrice: number;
+  levelPrice: number;
+  direction: string;
+  message: string;
+  triggeredAtMs: number;
+}
+
+export async function listPriceAlertsNative(): Promise<PriceAlertRule[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<PriceAlertRule[]>("list_price_alerts");
+}
+
+export async function upsertPriceAlertNative(rule: PriceAlertRule): Promise<PriceAlertRule | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<PriceAlertRule>("upsert_price_alert", { rule });
+}
+
+export async function deletePriceAlertNative(id: string): Promise<boolean | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<boolean>("delete_price_alert", { id });
+}
+
+export async function evaluatePriceAlertTickNative(
+  symbol: string,
+  price: number,
+  tsMs: number,
+): Promise<AlertTriggerEvent[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<AlertTriggerEvent[]>("evaluate_price_alert_tick", { symbol, price, tsMs });
+}
+
+export async function listTriggeredAlertsNative(): Promise<AlertTriggerEvent[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<AlertTriggerEvent[]>("list_triggered_alerts");
+}
+
+export async function clearTriggeredAlertsNative(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invokeTauri<void>("clear_triggered_alerts");
+}
+
+export async function sendTestNotificationNative(title?: string, body?: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<string>("send_test_notification", {
+    ...(title ? { title } : {}),
+    ...(body ? { body } : {}),
+  });
+}
+
+export async function listenPriceAlertsNative(
+  onTrigger: (event: AlertTriggerEvent) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<AlertTriggerEvent>("price-alert-triggered", (evt) => {
+    if (evt?.payload) onTrigger(evt.payload);
+  });
+  return unlisten;
+}

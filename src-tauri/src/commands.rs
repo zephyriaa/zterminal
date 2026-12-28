@@ -820,6 +820,82 @@ pub fn get_options_flow_snapshot(
 }
 
 #[tauri::command]
+pub fn list_price_alerts(
+    window: WebviewWindow,
+    manager: State<'_, crate::alerts::AlertManager>,
+) -> Result<Vec<zt_core::alerts::PriceAlertRule>, String> {
+    ensure_local_window(&window)?;
+    manager.list_rules()
+}
+
+#[tauri::command]
+pub fn upsert_price_alert(
+    window: WebviewWindow,
+    manager: State<'_, crate::alerts::AlertManager>,
+    rule: zt_core::alerts::PriceAlertRule,
+) -> Result<zt_core::alerts::PriceAlertRule, String> {
+    ensure_local_window(&window)?;
+    manager.upsert_rule(rule)
+}
+
+#[tauri::command]
+pub fn delete_price_alert(
+    window: WebviewWindow,
+    manager: State<'_, crate::alerts::AlertManager>,
+    id: String,
+) -> Result<bool, String> {
+    ensure_local_window(&window)?;
+    manager.delete_rule(&id)
+}
+
+#[tauri::command]
+pub fn evaluate_price_alert_tick(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    manager: State<'_, crate::alerts::AlertManager>,
+    symbol: String,
+    price: f64,
+    ts_ms: u64,
+) -> Result<Vec<zt_core::alerts::AlertTriggerEvent>, String> {
+    ensure_local_window(&window)?;
+    Ok(manager.on_price_tick(Some(&app), &symbol, price, ts_ms))
+}
+
+#[tauri::command]
+pub fn list_triggered_alerts(
+    window: WebviewWindow,
+    manager: State<'_, crate::alerts::AlertManager>,
+) -> Result<Vec<zt_core::alerts::AlertTriggerEvent>, String> {
+    ensure_local_window(&window)?;
+    manager.list_history()
+}
+
+#[tauri::command]
+pub fn clear_triggered_alerts(
+    window: WebviewWindow,
+    manager: State<'_, crate::alerts::AlertManager>,
+) -> Result<(), String> {
+    ensure_local_window(&window)?;
+    manager.clear_history()
+}
+
+#[tauri::command]
+pub async fn send_test_notification(
+    window: WebviewWindow,
+    title: Option<String>,
+    body: Option<String>,
+) -> Result<String, String> {
+    ensure_local_window(&window)?;
+    let title = title.unwrap_or_else(|| "ZTerminal Alert".into());
+    let body = body.unwrap_or_else(|| "Native Linux notifications are active.".into());
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::alerts::send_os_notification(&title, &body)
+    })
+    .await
+    .map_err(|e| format!("Notification task failed: {e}"))?
+}
+
+#[tauri::command]
 pub fn stop_market_stream(
     app: tauri::AppHandle,
     window: WebviewWindow,

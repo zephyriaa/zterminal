@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Image from "next/image";
 import {
+  Bell,
   CalendarDays,
   Code2,
   Search,
@@ -25,6 +26,8 @@ import { CloudSyncBridge } from "@/components/auth/cloud-sync-bridge";
 import { MobileResearchMenu, ResearchSidebar } from "./research-sidebar";
 import { cn } from "@/lib/utils";
 import { DynamicWorkspaceDock } from "./docking";
+import { AlertToastHost } from "./docking/objects-alerts-panel";
+import { useAlerts } from "@/stores/alerts";
 import { TerminalAppearanceBridge } from "./terminal-appearance-bridge";
 import { useTerminalAppearance } from "@/stores/terminal-appearance";
 import { PANEL_DEFINITIONS, WORKSPACE_LAYOUT_KEY, type DockPanelId } from "@/lib/workspace-dock-layout";
@@ -58,6 +61,7 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
   const [accountOpen, setAccountOpen] = useState(false);
   const material = useTerminalAppearance(state => state.appearance.material);
   const integratedDesktop = useDesktopIntegratedHeader();
+  const armedAlertsCount = useAlerts(state => state.rules.filter(rule => rule.enabled).length);
   useEffect(() => {
     document.body.dataset.terminal = "true";
     const params = new URLSearchParams(window.location.search);
@@ -94,6 +98,14 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
         <div className="h-full min-w-[24px] flex-1" data-tauri-drag-region={integratedDesktop ? "" : undefined} aria-hidden="true" />
         <div className="flex h-full shrink-0 items-center gap-1.5" inert={readOnly}>
           {managed && <details className="ws-add-panel"><summary aria-label="Add panel"><Plus size={15} /><span>Add panel</span></summary><div>{Object.entries(PANEL_DEFINITIONS).map(([id, panel]) => <button key={id} onClick={event => { dock.openPanel(id as DockPanelId); event.currentTarget.closest("details")?.removeAttribute("open"); }}>{panel.title}</button>)}</div></details>}
+          <button type="button" className="zt-header-icon relative" onClick={() => dock.openPanel("objects")} aria-label="Open drawing objects and alerts" title="Objects & Alerts">
+            <Bell />
+            {armedAlertsCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-[#7c3aed] px-0.5 font-mono-num text-[8px] font-bold leading-none text-white">
+                {armedAlertsCount > 9 ? "9+" : armedAlertsCount}
+              </span>
+            )}
+          </button>
           <button type="button" className="zt-header-icon" onClick={() => dock.openPanel("calendar")} aria-label="Open economic calendar" title="Economic calendar"><CalendarDays /></button>
           <button type="button" className="zt-header-icon" onClick={() => dock.openPanel("strategy")} aria-label="Open Python strategy developer" title="Python strategy developer"><Code2 /></button>
           <button type="button" className="zt-header-icon" onClick={() => window.dispatchEvent(new Event("zterminal:open-symbol-picker"))} aria-label="Search verified markets" title="Search verified markets"><Search /></button>
@@ -107,6 +119,7 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
         <ResearchSidebar />
         <main id="workspace-main" tabIndex={-1} className="min-h-0 min-w-0 overflow-hidden" aria-label="Market research workspace"><DynamicWorkspaceDock /></main>
       </div>
+      <AlertToastHost />
     </div>
   );
 }

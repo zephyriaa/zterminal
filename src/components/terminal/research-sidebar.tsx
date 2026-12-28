@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   Activity,
   BarChart3,
+  Bell,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
@@ -29,6 +30,7 @@ function tools(openPanel: (id: DockPanelId) => void): Tool[] {
   return [
     { id: "chart", label: "Chart", detail: "Market canvas", icon: BarChart3, action: open("chart") },
     { id: "indicators", label: "Indicators", detail: "Studies and overlays", icon: Layers3, action: open("indicators") },
+    { id: "objects", label: "Objects & Alerts", detail: "Drawings and alerts", icon: Bell, action: open("objects") },
     { id: "strategy", label: "Strategy Developer", detail: "Python research", icon: Code2, action: open("strategy") },
     { id: "research", label: "Research", detail: "Reports and archive", icon: FlaskConical, action: open("research") },
     { id: "orderbook", label: "Market Context", detail: "Feed and contract", icon: Activity, action: open("orderbook") },

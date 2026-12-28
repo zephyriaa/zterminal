@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Once};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{interval, timeout};
 use tokio_tungstenite::connect_async;
@@ -2041,6 +2041,7 @@ async fn run_stream_loop(
     cancel_rx: watch::Receiver<bool>,
     on_event: Option<Channel<MarketStreamFrame>>,
 ) {
+    let app_for_alerts = app.clone();
     run_stream_loop_core(
         Some(&app),
         streams,
@@ -2056,6 +2057,17 @@ async fn run_stream_loop(
         Duration::from_millis(500),
         cancel_rx,
         move |frame| {
+            if let MarketStreamFrame::Trade {
+                symbol: ref trade_symbol,
+                price,
+                ts_ms,
+                ..
+            } = frame
+            {
+                if let Some(alerts) = app_for_alerts.try_state::<crate::alerts::AlertManager>() {
+                    alerts.on_price_tick(Some(&app_for_alerts), trade_symbol, price, ts_ms);
+                }
+            }
             if let Some(ch) = on_event.as_ref() {
                 let _ = ch.send(frame);
             }

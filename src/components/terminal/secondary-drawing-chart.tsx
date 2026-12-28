@@ -51,7 +51,7 @@ export function SecondaryDrawingChart({ pane, indicators, timezone, captureActiv
       drawings={contract.verified ? document.drawings : []} drawingTool={tool} magnetMode={magnet} selectedDrawingId={selection} persistentDrawing={persistent}
       onDrawingTool={setTool} onSelectDrawing={select} onCreateDrawing={(type, anchors) => store.createDrawing(id, type, anchors)} onUpdateDrawing={update} onDeleteDrawing={remove} onDuplicateDrawing={duplicate} />
     <DrawingToolbar tool={tool} magnet={magnet} onTool={setTool} onMagnet={setMagnet} persistent={persistent} onPersistent={() => setPersistent(value => !value)} onUndo={() => store.undoDrawings(id)} onRedo={() => store.redoDrawings(id)} canUndo={Boolean(history?.past.length)} canRedo={Boolean(history?.future.length)} onObjects={() => setObjects(value => !value)} onClear={() => store.clearDrawings(id)} />
-    {objects && <DrawingObjects drawings={contract.verified ? document.drawings : []} onSelect={select} onUpdate={update} onClose={() => setObjects(false)} />}
+    {objects && <DrawingObjects symbol={pane.symbol} drawings={contract.verified ? document.drawings : []} onSelect={select} onUpdate={update} onDuplicate={duplicate} onDelete={remove} onClearUnlocked={() => store.clearDrawings(id)} onClose={() => setObjects(false)} />}
     {selected && <DrawingInspector key={selected.id} drawing={selected} onChange={patch => update(selected.id, patch)} onDuplicate={() => duplicate(selected.id)} onDelete={() => remove(selected.id)} onClose={() => select(null)} />}
   </div>;
 }

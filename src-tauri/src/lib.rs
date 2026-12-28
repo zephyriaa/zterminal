@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod alerts;
 mod auth;
 mod calendar;
 mod commands;
@@ -17,6 +18,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            let app_data_dir = app.path().app_local_data_dir().ok();
             let store = app
                 .path()
                 .app_local_data_dir()
@@ -24,6 +26,7 @@ pub fn run() {
                 .and_then(zt_workstation_local::Store::open);
             // Storage failures remain visible in the shell instead of causing a startup panic.
             app.manage(commands::LocalState(std::sync::Arc::new(Mutex::new(store))));
+            app.manage(alerts::AlertManager::open(app_data_dir));
             app.manage(Mutex::new(commands::SyncRegistry::default()));
             app.manage(helper::HelperSupervisor::default());
             app.manage(market_stream::MarketStreamManager::default());
@@ -72,6 +75,13 @@ pub fn run() {
             commands::stream_options_flow,
             commands::stop_options_flow,
             commands::get_options_flow_snapshot,
+            commands::list_price_alerts,
+            commands::upsert_price_alert,
+            commands::delete_price_alert,
+            commands::evaluate_price_alert_tick,
+            commands::list_triggered_alerts,
+            commands::clear_triggered_alerts,
+            commands::send_test_notification,
             commands::stop_market_stream,
             commands::start_native_sign_in,
             commands::get_native_session,

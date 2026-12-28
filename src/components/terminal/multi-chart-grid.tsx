@@ -202,7 +202,7 @@ export function MultiChartGrid(props: MultiChartGridProps) {
           onDuplicateDrawing={props.onDuplicateDrawing}
           overlays={props.overlays}
         />
-        {objectsOpen && <DrawingObjects drawings={props.drawings} onSelect={props.onSelectDrawing} onUpdate={(id, patch) => props.onUpdateDrawing?.(id, patch)} onClose={() => setObjectsOpen(false)} />}
+        {objectsOpen && <DrawingObjects symbol={props.primarySymbol} drawings={props.drawings} onSelect={props.onSelectDrawing} onUpdate={(id, patch) => props.onUpdateDrawing?.(id, patch)} onDuplicate={props.onDuplicateDrawing} onDelete={props.onDeleteDrawing} onClearUnlocked={props.onClearDrawings} onClose={() => setObjectsOpen(false)} />}
         {selectedDrawing && (
           <DrawingInspector
             key={selectedDrawing.id}
@@ -341,7 +341,7 @@ export function MultiChartGrid(props: MultiChartGridProps) {
                 onDuplicateDrawing={props.onDuplicateDrawing}
                 overlays={props.overlays}
               />
-              {objectsOpen && <DrawingObjects drawings={props.drawings} onSelect={props.onSelectDrawing} onUpdate={(id, patch) => props.onUpdateDrawing?.(id, patch)} onClose={() => setObjectsOpen(false)} />}
+              {objectsOpen && <DrawingObjects symbol={props.primarySymbol} drawings={props.drawings} onSelect={props.onSelectDrawing} onUpdate={(id, patch) => props.onUpdateDrawing?.(id, patch)} onDuplicate={props.onDuplicateDrawing} onDelete={props.onDeleteDrawing} onClearUnlocked={props.onClearDrawings} onClose={() => setObjectsOpen(false)} />}
               {selectedDrawing && <DrawingInspector key={selectedDrawing.id} drawing={selectedDrawing} onChange={patch => props.onUpdateDrawing?.(selectedDrawing.id, patch)} onDuplicate={() => props.onDuplicateDrawing?.(selectedDrawing.id)} onDelete={() => props.onDeleteDrawing?.(selectedDrawing.id)} onClose={() => props.onSelectDrawing(null)} />}
             </div>
           ) : (
