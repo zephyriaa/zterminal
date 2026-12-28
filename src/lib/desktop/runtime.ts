@@ -742,3 +742,223 @@ export async function listenPriceAlertsNative(
   });
   return unlisten;
 }
+
+export interface ArchivedBarInput {
+  t: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+}
+
+export interface ArchivedDatasetSummary {
+  id: string;
+  provider: string;
+  symbol: string;
+  timeframe: string;
+  intervalMs: number;
+  tickSize: number;
+  quantityStep: number;
+  fromMs: number;
+  toMs: number;
+  barCount: number;
+  segmentSha256: string;
+  updatedAtMs: number;
+}
+
+export async function archiveMarketBarsNative(input: {
+  provider: string;
+  symbol: string;
+  timeframe: string;
+  intervalMs: number;
+  tickSize?: number;
+  quantityStep?: number;
+  bars: ArchivedBarInput[];
+}): Promise<ArchivedDatasetSummary | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<ArchivedDatasetSummary>("archive_market_bars", { input });
+}
+
+export async function readArchivedMarketBarsNative(request: {
+  provider: string;
+  symbol: string;
+  timeframe: string;
+  fromMs?: number;
+  toMs?: number;
+}): Promise<ArchivedBarInput[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<ArchivedBarInput[]>("read_archived_market_bars", {
+    provider: request.provider,
+    symbol: request.symbol,
+    timeframe: request.timeframe,
+    ...(request.fromMs !== undefined ? { fromMs: request.fromMs } : {}),
+    ...(request.toMs !== undefined ? { toMs: request.toMs } : {}),
+  });
+}
+
+export async function listArchivedMarketDatasetsNative(): Promise<ArchivedDatasetSummary[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<ArchivedDatasetSummary[]>("list_archived_market_datasets");
+}
+
+export async function deleteArchivedMarketDatasetNative(id: string): Promise<boolean | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<boolean>("delete_archived_market_dataset", { id });
+}
+
+export interface PaperPositionNative {
+  symbol: string;
+  qty: number;
+  avgEntryPrice: number;
+  lastMarkPrice: number;
+  unrealizedPnl: number;
+  notionalUsd: number;
+  updatedAtMs: number;
+}
+
+export interface PaperOrderNative {
+  id: string;
+  symbol: string;
+  side: "buy" | "sell" | string;
+  orderType: "market" | "limit" | string;
+  qty: number;
+  limitPrice?: number | null;
+  status: string;
+  filledQty: number;
+  avgFillPrice?: number | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface PaperFillNative {
+  id: string;
+  orderId: string;
+  symbol: string;
+  side: "buy" | "sell" | string;
+  qty: number;
+  price: number;
+  fee: number;
+  realizedPnl: number;
+  filledAtMs: number;
+}
+
+export interface PaperAccountStateNative {
+  mode: string;
+  cash: number;
+  equity: number;
+  unrealizedPnl: number;
+  realizedPnl: number;
+  totalFees: number;
+  killSwitch: boolean;
+  feeBps: number;
+  slippageBps: number;
+  positions: PaperPositionNative[];
+  openOrders: PaperOrderNative[];
+  fills: PaperFillNative[];
+  updatedAtMs: number;
+}
+
+export interface PlacePaperOrderRequestNative {
+  symbol: string;
+  side: "buy" | "sell";
+  orderType: "market" | "limit";
+  qty: number;
+  limitPrice?: number;
+  currentPrice: number;
+  tsMs?: number;
+}
+
+export interface PaperOrderOutcomeNative {
+  order: PaperOrderNative;
+  fills: PaperFillNative[];
+  state: PaperAccountStateNative;
+}
+
+export interface PaperTickOutcomeNative {
+  filledCount: number;
+  fills: PaperFillNative[];
+  state: PaperAccountStateNative;
+}
+
+export async function paperGetStateNative(): Promise<PaperAccountStateNative | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<PaperAccountStateNative>("paper_get_state");
+}
+
+export async function paperPlaceOrderNative(
+  req: PlacePaperOrderRequestNative,
+): Promise<PaperOrderOutcomeNative | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<PaperOrderOutcomeNative>("paper_place_order", { req });
+}
+
+export async function paperCancelOrderNative(orderId: string): Promise<boolean | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<boolean>("paper_cancel_order", { orderId });
+}
+
+export async function paperOnTickNative(
+  symbol: string,
+  bid: number,
+  ask: number,
+  tsMs: number,
+): Promise<PaperTickOutcomeNative | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<PaperTickOutcomeNative>("paper_on_tick", { symbol, bid, ask, tsMs });
+}
+
+export async function paperFlattenPositionNative(
+  symbol: string,
+  price: number,
+  tsMs?: number,
+): Promise<PaperAccountStateNative | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<PaperAccountStateNative>("paper_flatten_position", {
+    symbol,
+    price,
+    ...(tsMs !== undefined ? { tsMs } : {}),
+  });
+}
+
+export async function paperResetAccountNative(initialCash?: number): Promise<PaperAccountStateNative | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<PaperAccountStateNative>("paper_reset_account", {
+    ...(initialCash !== undefined ? { initialCash } : {}),
+  });
+}
+
+export async function paperToggleKillSwitchNative(engaged: boolean): Promise<PaperAccountStateNative | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<PaperAccountStateNative>("paper_toggle_kill_switch", { engaged });
+}
+
+export async function createWorkspaceNative(id: string, name: string): Promise<unknown> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<unknown>("create_workspace", { id, name });
+}
+
+export async function importHistory(
+  id: string,
+  revision: number,
+  input: {
+    csv: string;
+    sourceName: string;
+    symbol: string;
+    intervalMs: number;
+    tickSize: number;
+    quantityStep: number;
+  },
+): Promise<unknown> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<unknown>("import_history", { id, revision, input });
+}
+
+export async function loadScene(
+  id: string,
+  first: number,
+  count: number,
+): Promise<ArchivedBarInput[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<ArchivedBarInput[]>("load_scene", { id, first, count });
+}

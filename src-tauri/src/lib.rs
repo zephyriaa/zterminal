@@ -24,8 +24,14 @@ pub fn run() {
                 .app_local_data_dir()
                 .map_err(|e| e.to_string())
                 .and_then(zt_workstation_local::Store::open);
+            let paper = app
+                .path()
+                .app_local_data_dir()
+                .map_err(|e| e.to_string())
+                .and_then(zt_workstation_local::paper::PaperStore::open);
             // Storage failures remain visible in the shell instead of causing a startup panic.
             app.manage(commands::LocalState(std::sync::Arc::new(Mutex::new(store))));
+            app.manage(commands::PaperState(std::sync::Arc::new(Mutex::new(paper))));
             app.manage(alerts::AlertManager::open(app_data_dir));
             app.manage(Mutex::new(commands::SyncRegistry::default()));
             app.manage(helper::HelperSupervisor::default());
@@ -82,6 +88,17 @@ pub fn run() {
             commands::list_triggered_alerts,
             commands::clear_triggered_alerts,
             commands::send_test_notification,
+            commands::archive_market_bars,
+            commands::read_archived_market_bars,
+            commands::list_archived_market_datasets,
+            commands::delete_archived_market_dataset,
+            commands::paper_get_state,
+            commands::paper_place_order,
+            commands::paper_cancel_order,
+            commands::paper_on_tick,
+            commands::paper_flatten_position,
+            commands::paper_reset_account,
+            commands::paper_toggle_kill_switch,
             commands::stop_market_stream,
             commands::start_native_sign_in,
             commands::get_native_session,

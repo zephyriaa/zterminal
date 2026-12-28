@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useMemo } from "react";
-import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { Archive, ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { useMarketContract } from "@/hooks/use-market-contract";
 import { pricePrecision } from "@/lib/market/contracts";
 import type { Bar, BarsResult, ContractMetadata } from "@/lib/market/types";
@@ -13,6 +13,9 @@ import { fetchBarsDeduplicated } from "@/lib/market/bars-dedup";
 import { fetchChartBars, fetchAggregatedBars } from "@/lib/market/aggregate";
 import { buildVolumeProfile, calculateVolatility, classifyRegime, computeOpeningRange, computeVolumeProfileAsync, type VolumeProfile } from "@/domain/analytics/market";
 import { useWorkspace, type ChartTimezone } from "@/stores/workspace";
+import { useAlerts } from "@/stores/alerts";
+import { usePaperTrading } from "@/stores/paper-trading";
+import { cacheBars, type DatasetMetadata } from "@/lib/market/bar-cache";
 import { DEFAULT_CHART_SETTINGS, type ChartSettingsV2, type ChartType } from "@/lib/chart/contracts";
 import { useCustomization } from "@/stores/customization";
 import { applyVolumePaneLayout, lightweightChartOptions } from "@/lib/chart/lightweight-adapter";
@@ -241,6 +244,8 @@ export function TerminalChart({
   const [err, setErr] = useState<string | null>(null);
   const [internalReplayIndex, setInternalReplayIndex] = useState<number | null>(null);
   const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState<1 | 2 | 5 | 10>(1);
+  const [archiveStatus, setArchiveStatus] = useState<string | null>(null);
   const [hoveredBigTrade, setHoveredBigTrade] = useState<BigTradeCluster | null>(null);
   const [hoveredOptionPrint, setHoveredOptionPrint] = useState<OptionFlowPrint | null>(null);
 
@@ -513,6 +518,7 @@ export function TerminalChart({
 
   useEffect(() => {
     if (!replayEnabled || !replayPlaying || internalReplayIndex == null || internalReplayIndex >= bars.length - 1) return;
+    const delayMs = replaySpeed === 10 ? 60 : replaySpeed === 5 ? 120 : replaySpeed === 2 ? 300 : 600;
     const timer = window.setInterval(() => {
       setInternalReplayIndex((current) => {
         if (current == null || current >= bars.length - 1) {
@@ -521,9 +527,18 @@ export function TerminalChart({
         }
         return current + 1;
       });
-    }, 350);
+    }, delayMs);
     return () => window.clearInterval(timer);
-  }, [bars.length, internalReplayIndex, replayEnabled, replayPlaying]);
+  }, [bars.length, internalReplayIndex, replayEnabled, replayPlaying, replaySpeed]);
+
+  // Forward replay bar ticks into local paper trading and alert evaluator.
+  useEffect(() => {
+    if (!replayEnabled || internalReplayIndex == null) return;
+    const bar = bars[internalReplayIndex];
+    if (!bar) return;
+    void usePaperTrading.getState().onTick(symbol, bar.c, bar.c, bar.t);
+    void useAlerts.getState().evaluateTick(symbol, bar.c, bar.t);
+  }, [bars, internalReplayIndex, replayEnabled, symbol]);
 
   // Initialize chart
   useEffect(() => {
@@ -1479,15 +1494,54 @@ function applyZTerminalWatermark(
       {marketContext && <MarketContextOverlay context={marketContext} tickSize={contract.tickSize} />}
       
       {replayEnabled && internalReplayIndex != null && (
-        <div className="absolute bottom-7 right-2 z-50 flex items-center gap-1 border hairline bg-panel/95 p-1 shadow-sm backdrop-blur">
-          <button type="button" onClick={() => { setReplayPlaying(false); setInternalReplayIndex((current) => Math.max(0, (current ?? 0) - 1)); }} className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-hover hover:text-foreground">
+        <div className="absolute bottom-7 right-2 z-50 flex flex-wrap items-center gap-1.5 rounded-md border hairline bg-panel/95 px-2 py-1 shadow-lg backdrop-blur">
+          <button type="button" onClick={() => { setReplayPlaying(false); setInternalReplayIndex((current) => Math.max(0, (current ?? 0) - 1)); }} aria-label="Previous replay bar" className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-hover hover:text-foreground">
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
-          <button type="button" onClick={() => setReplayPlaying((playing) => !playing)} className="grid h-6 w-6 place-items-center rounded bg-research/15 text-research hover:bg-research/25">
+          <button type="button" onClick={() => setReplayPlaying((playing) => !playing)} aria-label={replayPlaying ? "Pause replay" : "Play replay"} className="grid h-6 w-6 place-items-center rounded bg-research/15 text-research hover:bg-research/25">
             {replayPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
           </button>
-          <button type="button" onClick={() => { setReplayPlaying(false); setInternalReplayIndex((current) => Math.min(Math.max(0, bars.length - 1), (current ?? 0) + 1)); }} className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-hover hover:text-foreground">
+          <button type="button" onClick={() => { setReplayPlaying(false); setInternalReplayIndex((current) => Math.min(Math.max(0, bars.length - 1), (current ?? 0) + 1)); }} aria-label="Next replay bar" className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-hover hover:text-foreground">
             <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0, bars.length - 1)}
+            value={internalReplayIndex}
+            aria-label="Replay scrubber"
+            onChange={(e) => {
+              setReplayPlaying(false);
+              setInternalReplayIndex(Number(e.target.value));
+            }}
+            className="h-1 w-24 accent-[#a78bfa]"
+          />
+          <div className="flex items-center gap-0.5 rounded border border-white/10 p-0.5">
+            {([1, 2, 5, 10] as const).map((spd) => (
+              <button
+                key={spd}
+                type="button"
+                onClick={() => setReplaySpeed(spd)}
+                className={spd === replaySpeed ? "rounded bg-[#a78bfa]/25 px-1 font-mono-num text-[9px] font-bold text-[#e4dcff]" : "rounded px-1 font-mono-num text-[9px] text-muted-foreground hover:text-foreground"}
+              >
+                {spd}x
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const source = (["binance", "gateio", "bybit", "okx"].includes(provider) ? provider : "binance") as DatasetMetadata["source"];
+              void cacheBars(symbol, timeframe, bars, source).then(() => {
+                setArchiveStatus(`Archived ${bars.length}`);
+                window.setTimeout(() => setArchiveStatus(null), 3000);
+              }).catch(() => setArchiveStatus("Archive failed"));
+            }}
+            className="flex items-center gap-1 rounded border border-[#a78bfa]/35 bg-[#a78bfa]/15 px-1.5 py-0.5 text-[9.5px] font-medium text-[#d8ccff] hover:bg-[#a78bfa]/25"
+            title="Save loaded bars to local SegmentStore archive"
+          >
+            <Archive className="h-3 w-3" />
+            <span>{archiveStatus ?? "Archive"}</span>
           </button>
           <span className="px-1 font-mono-num text-[9px] text-muted-foreground">Replay {internalReplayIndex + 1}/{bars.length}</span>
         </div>

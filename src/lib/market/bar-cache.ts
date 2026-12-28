@@ -1,9 +1,17 @@
 "use client";
 
 import type { Bar, BarsResult, Timeframe } from "./types";
+import { TIMEFRAME_SECONDS } from "./types";
 import { chartHistoryRange, normalizeChartBars } from "./chart-data";
 import { alignToTimeframe } from "./session";
 import { normalizeGateioSymbol } from "./gateio";
+import {
+  archiveMarketBarsNative,
+  deleteArchivedMarketDatasetNative,
+  isTauriRuntime,
+  listArchivedMarketDatasetsNative,
+  readArchivedMarketBarsNative,
+} from "@/lib/desktop/runtime";
 
 const DB_NAME = "zterminal-market-cache-v1";
 const DB_VERSION = 2;
@@ -78,8 +86,23 @@ export async function getCachedBars(
   symbol: string,
   timeframe: Timeframe,
   fromMs: number,
-  toMs: number
+  toMs: number,
+  provider = "binance"
 ): Promise<Bar[]> {
+  if (isTauriRuntime()) {
+    try {
+      const archived = await readArchivedMarketBarsNative({
+        provider,
+        symbol,
+        timeframe,
+        fromMs,
+        toMs,
+      });
+      if (archived && archived.length > 0) return archived;
+    } catch {
+      /* Fall back to IndexedDB if native SegmentStore is unavailable. */
+    }
+  }
   if (!isBrowser()) return [];
   try {
     const db = await getDB();
@@ -123,7 +146,21 @@ export async function cacheBars(
   bars: Bar[],
   source: DatasetMetadata["source"] = "binance"
 ): Promise<void> {
-  if (!isBrowser() || bars.length === 0) return;
+  if (bars.length === 0) return;
+  if (isTauriRuntime()) {
+    try {
+      await archiveMarketBarsNative({
+        provider: source,
+        symbol,
+        timeframe,
+        intervalMs: TIMEFRAME_SECONDS[timeframe] * 1_000,
+        bars: bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })),
+      });
+    } catch {
+      /* Continue to IndexedDB fallback below if native archive fails. */
+    }
+  }
+  if (!isBrowser()) return;
   try {
     const db = await getDB();
     await new Promise<void>((resolve, reject) => {
@@ -187,6 +224,27 @@ export async function cacheBars(
  * Returns metadata of all cached datasets.
  */
 export async function listCachedDatasets(): Promise<DatasetMetadata[]> {
+  if (isTauriRuntime()) {
+    try {
+      const native = await listArchivedMarketDatasetsNative();
+      if (native) {
+        return native.map((d) => ({
+          id: d.id,
+          symbol: d.symbol,
+          timeframe: d.timeframe,
+          source: (["binance", "gateio", "bybit", "okx", "custom_csv", "custom_parquet"].includes(d.provider)
+            ? d.provider
+            : "binance") as DatasetMetadata["source"],
+          earliestMs: d.fromMs,
+          latestMs: d.toMs,
+          count: d.barCount,
+          updatedAt: d.updatedAtMs,
+        }));
+      }
+    } catch {
+      /* Fall back to IndexedDB. */
+    }
+  }
   if (!isBrowser()) return [];
   try {
     const db = await getDB();
@@ -208,6 +266,13 @@ export async function listCachedDatasets(): Promise<DatasetMetadata[]> {
  * Purges all cached bars and metadata for a specific dataset or all datasets.
  */
 export async function purgeDataset(datasetId?: string): Promise<void> {
+  if (isTauriRuntime() && datasetId) {
+    try {
+      await deleteArchivedMarketDatasetNative(datasetId);
+    } catch {
+      /* Ignore and also clear IndexedDB copy. */
+    }
+  }
   if (!isBrowser()) return;
   try {
     const db = await getDB();

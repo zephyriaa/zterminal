@@ -7,6 +7,7 @@ export const PANEL_DEFINITIONS = {
   orderbook: { component: "orderbook", title: "Order Book / Context" },
   gex: { component: "gex", title: "Deribit GEX Surface" },
   objects: { component: "objects", title: "Objects & Alerts" },
+  paper: { component: "paper", title: "Paper Trading" },
   research: { component: "research", title: "Research Report" },
   strategy: { component: "strategy", title: "Python Strategy" },
   indicators: { component: "indicators", title: "Indicators" },

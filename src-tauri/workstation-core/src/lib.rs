@@ -20,7 +20,9 @@ pub type Result<T> = std::result::Result<T, String>;
 pub const MAX_IMPORT_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_MIRRORED_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024 + 512 * 1024;
 pub const MAX_CALENDAR_CACHE_BYTES: usize = 4 * 1024 * 1024;
+pub mod bar_archive;
 pub mod catalog;
+pub mod paper;
 pub mod presentation;
 pub mod native;
 pub mod startup;
@@ -170,7 +172,7 @@ impl Store {
         let version: u32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(err)?;
-        if version > 4 {
+        if version > 5 {
             return Err("Unsupported newer workstation database; no downgrade performed".into());
         }
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
@@ -219,6 +221,29 @@ impl Store {
                     hash TEXT NOT NULL
                 );
                 PRAGMA user_version=4;",
+            )
+            .map_err(err)?;
+            tx.commit().map_err(err)?;
+        }
+        if version < 5 {
+            let tx = conn.transaction().map_err(err)?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS bar_archive_segments(
+                    id TEXT PRIMARY KEY,
+                    provider TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    timeframe TEXT NOT NULL,
+                    interval_ms INTEGER NOT NULL,
+                    tick_size REAL NOT NULL,
+                    quantity_step REAL NOT NULL,
+                    from_ms INTEGER NOT NULL,
+                    to_ms INTEGER NOT NULL,
+                    bar_count INTEGER NOT NULL,
+                    segment_sha256 TEXT NOT NULL,
+                    segment_key_start_ns INTEGER NOT NULL,
+                    updated_at_ms INTEGER NOT NULL
+                );
+                PRAGMA user_version=5;",
             )
             .map_err(err)?;
             tx.commit().map_err(err)?;
@@ -1032,7 +1057,7 @@ mod tests {
             .conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
 
         // Existing v2 workspaces remain functional after v3 migration.
         store.create("legacy-one".into(), "Legacy".into()).unwrap();

@@ -179,8 +179,13 @@ export function ReferenceChartWorkspace() {
 
   useEffect(() => {
     const rerun = (event: Event) => { const detail = (event as CustomEvent<{ artifactId: string; params: Record<string, number | string | boolean> }>).detail; if (detail?.artifactId) void useResearch.getState().rerunIndicator(detail.artifactId, detail.params); };
+    const enableReplay = () => setReplay(true);
     window.addEventListener("zterminal:rerun-python-indicator", rerun);
-    return () => window.removeEventListener("zterminal:rerun-python-indicator", rerun);
+    window.addEventListener("zterminal:enable-replay", enableReplay);
+    return () => {
+      window.removeEventListener("zterminal:rerun-python-indicator", rerun);
+      window.removeEventListener("zterminal:enable-replay", enableReplay);
+    };
   }, []);
   return (
         <div className="zt-chart-content" data-testid="primary-chart">
@@ -257,7 +262,7 @@ export function ReferenceChartWorkspace() {
             pythonEvaluations={pythonEvaluations}
             settings={chartSettings}
             volumePaneHeight={volumePane.height}
-            replayEnabled={!archivedChart && replay}
+            replayEnabled={replay}
             timezone={archivedChart ? "UTC" : timezone}
             markPrice={archivedChart || !chartSettings.showMarkPrice ? undefined : derivatives?.markPrice}
             crosshairBar={crosshairBar}

@@ -895,6 +895,140 @@ pub async fn send_test_notification(
     .map_err(|e| format!("Notification task failed: {e}"))?
 }
 
+#[derive(Clone)]
+pub struct PaperState(
+    pub std::sync::Arc<Mutex<Result<zt_workstation_local::paper::PaperStore, String>>>,
+);
+
+async fn with_paper<T, F>(
+    window: WebviewWindow,
+    state: State<'_, PaperState>,
+    op: F,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut zt_workstation_local::paper::PaperStore) -> Result<T, String> + Send + 'static,
+{
+    ensure_local_window(&window)?;
+    let inner = std::sync::Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = inner.lock().map_err(|_| "Paper store lock poisoned".to_string())?;
+        let store = guard.as_mut().map_err(|err| err.clone())?;
+        op(store)
+    })
+    .await
+    .map_err(|e| format!("Paper store task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn archive_market_bars(
+    window: WebviewWindow,
+    state: State<'_, LocalState>,
+    input: zt_workstation_local::bar_archive::ArchiveBarsInput,
+) -> Result<zt_workstation_local::bar_archive::ArchivedDatasetSummary, String> {
+    with_store(window, state, move |s| s.archive_market_bars(input)).await
+}
+
+#[tauri::command]
+pub async fn read_archived_market_bars(
+    window: WebviewWindow,
+    state: State<'_, LocalState>,
+    provider: String,
+    symbol: String,
+    timeframe: String,
+    from_ms: Option<u64>,
+    to_ms: Option<u64>,
+) -> Result<Vec<ChartBar>, String> {
+    with_store(window, state, move |s| {
+        s.read_archived_market_bars(&provider, &symbol, &timeframe, from_ms, to_ms)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn list_archived_market_datasets(
+    window: WebviewWindow,
+    state: State<'_, LocalState>,
+) -> Result<Vec<zt_workstation_local::bar_archive::ArchivedDatasetSummary>, String> {
+    with_store(window, state, |s| s.list_archived_market_datasets()).await
+}
+
+#[tauri::command]
+pub async fn delete_archived_market_dataset(
+    window: WebviewWindow,
+    state: State<'_, LocalState>,
+    id: String,
+) -> Result<bool, String> {
+    with_store(window, state, move |s| s.delete_archived_market_dataset(&id)).await
+}
+
+#[tauri::command]
+pub async fn paper_get_state(
+    window: WebviewWindow,
+    state: State<'_, PaperState>,
+) -> Result<zt_workstation_local::paper::PaperAccountState, String> {
+    with_paper(window, state, |p| p.snapshot()).await
+}
+
+#[tauri::command]
+pub async fn paper_place_order(
+    window: WebviewWindow,
+    state: State<'_, PaperState>,
+    req: zt_workstation_local::paper::PlacePaperOrderRequest,
+) -> Result<zt_workstation_local::paper::PaperOrderOutcome, String> {
+    with_paper(window, state, move |p| p.place_order(req)).await
+}
+
+#[tauri::command]
+pub async fn paper_cancel_order(
+    window: WebviewWindow,
+    state: State<'_, PaperState>,
+    order_id: String,
+) -> Result<bool, String> {
+    with_paper(window, state, move |p| p.cancel_order(&order_id)).await
+}
+
+#[tauri::command]
+pub async fn paper_on_tick(
+    window: WebviewWindow,
+    state: State<'_, PaperState>,
+    symbol: String,
+    bid: f64,
+    ask: f64,
+    ts_ms: u64,
+) -> Result<zt_workstation_local::paper::PaperTickOutcome, String> {
+    with_paper(window, state, move |p| p.on_price_tick(&symbol, bid, ask, ts_ms)).await
+}
+
+#[tauri::command]
+pub async fn paper_flatten_position(
+    window: WebviewWindow,
+    state: State<'_, PaperState>,
+    symbol: String,
+    price: f64,
+    ts_ms: Option<u64>,
+) -> Result<zt_workstation_local::paper::PaperAccountState, String> {
+    with_paper(window, state, move |p| p.flatten_position(&symbol, price, ts_ms)).await
+}
+
+#[tauri::command]
+pub async fn paper_reset_account(
+    window: WebviewWindow,
+    state: State<'_, PaperState>,
+    initial_cash: Option<f64>,
+) -> Result<zt_workstation_local::paper::PaperAccountState, String> {
+    with_paper(window, state, move |p| p.reset_account(initial_cash)).await
+}
+
+#[tauri::command]
+pub async fn paper_toggle_kill_switch(
+    window: WebviewWindow,
+    state: State<'_, PaperState>,
+    engaged: bool,
+) -> Result<zt_workstation_local::paper::PaperAccountState, String> {
+    with_paper(window, state, move |p| p.set_kill_switch(engaged)).await
+}
+
 #[tauri::command]
 pub fn stop_market_stream(
     app: tauri::AppHandle,

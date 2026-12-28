@@ -14,6 +14,7 @@ import {
   Menu,
   RotateCcw,
   Settings2,
+  Wallet,
 } from "lucide-react";
 import { useWorkspaceDock, type DockPanelId } from "./docking/workspace-dock-controller";
 import { useCustomization } from "@/stores/customization";
@@ -31,6 +32,7 @@ function tools(openPanel: (id: DockPanelId) => void): Tool[] {
     { id: "chart", label: "Chart", detail: "Market canvas", icon: BarChart3, action: open("chart") },
     { id: "indicators", label: "Indicators", detail: "Studies and overlays", icon: Layers3, action: open("indicators") },
     { id: "objects", label: "Objects & Alerts", detail: "Drawings and alerts", icon: Bell, action: open("objects") },
+    { id: "paper", label: "Paper Trading", detail: "Local simulator", icon: Wallet, action: open("paper") },
     { id: "strategy", label: "Strategy Developer", detail: "Python research", icon: Code2, action: open("strategy") },
     { id: "research", label: "Research", detail: "Reports and archive", icon: FlaskConical, action: open("research") },
     { id: "orderbook", label: "Market Context", detail: "Feed and contract", icon: Activity, action: open("orderbook") },
