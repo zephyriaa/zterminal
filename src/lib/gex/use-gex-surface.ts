@@ -10,6 +10,8 @@ import type { FeedHealthStatus } from "../market/l2-types";
 export interface UseGexSurfaceOptions {
   refreshIntervalMs?: number;
   dealerConvention?: DealerConvention;
+  maxDteDays?: number;
+  enabled?: boolean;
 }
 
 export function useGexSurface(
@@ -19,6 +21,8 @@ export function useGexSurface(
   const {
     refreshIntervalMs = 15_000,
     dealerConvention = 'DEALER_LONG_CALLS_SHORT_PUTS',
+    maxDteDays,
+    enabled = true,
   } = options;
 
   const [profile, setProfile] = useState<GexProfile>({
@@ -43,14 +47,14 @@ export function useGexSurface(
 
   useEffect(() => {
     isMountedRef.current = true;
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !enabled) return;
 
     let timer: ReturnType<typeof setInterval> | null = null;
 
     async function loadData() {
       try {
         if (isTauriRuntime()) {
-          const nativeProfile = await fetchNativeGexProfile(underlying, dealerConvention);
+          const nativeProfile = await fetchNativeGexProfile(underlying, dealerConvention, maxDteDays);
           if (!isMountedRef.current) return;
           if (!nativeProfile || nativeProfile.strikes.length === 0) {
             setProfile(prev => ({
@@ -81,10 +85,13 @@ export function useGexSurface(
           return;
         }
 
+        const filtered = maxDteDays && maxDteDays > 0
+          ? contracts.filter(c => c.timeToExpiryYears * 365.25 <= maxDteDays)
+          : contracts;
         const computed = computeGexProfile(
           underlying,
           indexPrice,
-          contracts,
+          filtered,
           dealerConvention,
           'LIVE'
         );
@@ -113,7 +120,7 @@ export function useGexSurface(
       isMountedRef.current = false;
       if (timer) clearInterval(timer);
     };
-  }, [underlying, refreshIntervalMs, dealerConvention]);
+  }, [underlying, refreshIntervalMs, dealerConvention, maxDteDays, enabled]);
 
   return {
     profile,

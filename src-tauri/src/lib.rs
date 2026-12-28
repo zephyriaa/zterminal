@@ -6,6 +6,7 @@ mod commands;
 mod gex;
 mod helper;
 mod market_stream;
+mod options_flow;
 mod tray;
 
 use std::sync::Mutex;
@@ -26,6 +27,7 @@ pub fn run() {
             app.manage(Mutex::new(commands::SyncRegistry::default()));
             app.manage(helper::HelperSupervisor::default());
             app.manage(market_stream::MarketStreamManager::default());
+            app.manage(options_flow::OptionsFlowManager::default());
             app.manage(auth::AuthManager::default());
 
             // Initialize system tray integration with menu and event handlers
@@ -67,6 +69,9 @@ pub fn run() {
             commands::compute_order_flow,
             commands::compute_open_levels,
             commands::compute_footprint_candles,
+            commands::stream_options_flow,
+            commands::stop_options_flow,
+            commands::get_options_flow_snapshot,
             commands::stop_market_stream,
             commands::start_native_sign_in,
             commands::get_native_session,
@@ -81,6 +86,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 app.state::<helper::HelperSupervisor>().shutdown();
                 app.state::<market_stream::MarketStreamManager>().stop_all();
+                app.state::<options_flow::OptionsFlowManager>().stop_all();
             }
         });
 }

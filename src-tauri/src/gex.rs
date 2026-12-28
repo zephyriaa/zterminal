@@ -41,6 +41,23 @@ pub struct GexStrikeRow {
     pub net_gex: f64,
     pub call_oi: f64,
     pub put_oi: f64,
+    #[serde(default)]
+    pub call_dex: f64,
+    #[serde(default)]
+    pub put_dex: f64,
+    #[serde(default)]
+    pub net_dex: f64,
+    #[serde(default)]
+    pub avg_iv: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IvTermPoint {
+    pub expiry_ms: u64,
+    pub dte_days: f64,
+    pub atm_iv: f64,
+    pub total_oi: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -67,6 +84,14 @@ pub struct DeribitGexProfile {
     pub total_put_gex: f64,
     pub total_gross_gamma: f64,
     pub dealer_convention: DealerConvention,
+    #[serde(default)]
+    pub total_net_dex: f64,
+    #[serde(default)]
+    pub max_pain_strike: Option<f64>,
+    #[serde(default)]
+    pub iv_skew_25d: Option<f64>,
+    #[serde(default)]
+    pub term_structure: Vec<IvTermPoint>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -571,30 +596,77 @@ pub fn compute_gex_profile(
         put_gex: f64,
         call_oi: f64,
         put_oi: f64,
+        call_dex: f64,
+        put_dex: f64,
+        iv_sum: f64,
+        iv_weight: f64,
     }
 
     let mut by_strike: BTreeMap<StrikeKey, StrikeAcc> = BTreeMap::new();
     let mut total_call_gex = 0.0;
     let mut total_put_gex = 0.0;
+    let mut total_call_dex = 0.0;
+    let mut total_put_dex = 0.0;
+    let mut best_call_25: Option<(f64, f64)> = None; // (dist_from_0.25, iv)
+    let mut best_put_25: Option<(f64, f64)> = None;
+    // Key by expiry rounded to nearest day (DTE days * 10) for term structure.
+    let mut term_acc: BTreeMap<u64, (f64, f64, f64)> = BTreeMap::new(); // (atm_dist, atm_iv, total_oi)
 
     for c in contracts {
         let gamma = calculate_gamma(spot_price, c.strike, c.time_to_expiry_years, c.mark_iv, 0.0);
         let dollar_gex = calculate_dollar_gamma(gamma, c.open_interest, spot_price);
+        let delta = calculate_delta(spot_price, c.strike, c.time_to_expiry_years, c.mark_iv, 0.0, c.option_type);
+        let dollar_dex = delta * c.open_interest * spot_price;
         if !gamma.is_finite() || !dollar_gex.is_finite() {
             return Err("GEX calculation overflowed to non-finite values".into());
         }
         let acc = by_strike.entry(StrikeKey::new(c.strike)).or_default();
+        if c.mark_iv > 0.0 && c.open_interest > 0.0 && dollar_dex.is_finite() {
+            acc.iv_sum += c.mark_iv * c.open_interest;
+            acc.iv_weight += c.open_interest;
+            let dte_days = c.time_to_expiry_years * 365.25;
+            if dte_days >= 0.05 {
+                let key = dte_days.round() as u64;
+                let atm_dist = (c.strike - spot_price).abs() / spot_price;
+                let entry = term_acc.entry(key).or_insert((f64::INFINITY, c.mark_iv, 0.0));
+                entry.2 += c.open_interest;
+                if atm_dist < entry.0 {
+                    entry.0 = atm_dist;
+                    entry.1 = c.mark_iv;
+                }
+            }
+        }
 
         match c.option_type {
             OptionType::Call => {
                 acc.call_gex += dollar_gex;
                 acc.call_oi += c.open_interest;
+                if dollar_dex.is_finite() {
+                    acc.call_dex += dollar_dex;
+                    total_call_dex += dollar_dex;
+                }
                 total_call_gex += dollar_gex;
+                if c.mark_iv > 0.0 && c.time_to_expiry_years > 1e-4 {
+                    let dist = (delta - 0.25).abs();
+                    if dist <= 0.15 && best_call_25.is_none_or(|(d, _)| dist < d) {
+                        best_call_25 = Some((dist, c.mark_iv));
+                    }
+                }
             }
             OptionType::Put => {
                 acc.put_gex += dollar_gex;
                 acc.put_oi += c.open_interest;
+                if dollar_dex.is_finite() {
+                    acc.put_dex += dollar_dex;
+                    total_put_dex += dollar_dex;
+                }
                 total_put_gex += dollar_gex;
+                if c.mark_iv > 0.0 && c.time_to_expiry_years > 1e-4 {
+                    let dist = (delta + 0.25).abs();
+                    if dist <= 0.15 && best_put_25.is_none_or(|(d, _)| dist < d) {
+                        best_put_25 = Some((dist, c.mark_iv));
+                    }
+                }
             }
         }
         if !acc.call_gex.is_finite()
@@ -630,6 +702,11 @@ pub fn compute_gex_profile(
         if !net_gex.is_finite() {
             return Err("Strike GEX overflowed to non-finite values".into());
         }
+        let net_dex = match convention {
+            DealerConvention::LongCallsShortPuts => acc.call_dex - acc.put_dex,
+            DealerConvention::ShortAll => -(acc.call_dex + acc.put_dex),
+        };
+        let avg_iv = if acc.iv_weight > 0.0 { acc.iv_sum / acc.iv_weight } else { 0.0 };
         strikes.push(GexStrikeRow {
             strike,
             call_gex: acc.call_gex,
@@ -637,6 +714,10 @@ pub fn compute_gex_profile(
             net_gex,
             call_oi: acc.call_oi,
             put_oi: acc.put_oi,
+            call_dex: acc.call_dex,
+            put_dex: acc.put_dex,
+            net_dex,
+            avg_iv,
         });
     }
 
@@ -644,10 +725,49 @@ pub fn compute_gex_profile(
         DealerConvention::LongCallsShortPuts => total_call_gex - total_put_gex,
         DealerConvention::ShortAll => -(total_call_gex + total_put_gex),
     };
+    let total_net_dex = match convention {
+        DealerConvention::LongCallsShortPuts => total_call_dex - total_put_dex,
+        DealerConvention::ShortAll => -(total_call_dex + total_put_dex),
+    };
     let total_gross_gamma = total_call_gex + total_put_gex;
     if !total_net_gex.is_finite() || !total_gross_gamma.is_finite() {
         return Err("Total GEX overflowed to non-finite values".into());
     }
+
+    let max_pain_strike = if strikes.is_empty() {
+        None
+    } else {
+        let mut best: Option<(f64, f64)> = None;
+        for cand in &strikes {
+            let s = cand.strike;
+            let pain: f64 = strikes
+                .iter()
+                .map(|row| {
+                    row.call_oi * (s - row.strike).max(0.0)
+                        + row.put_oi * (row.strike - s).max(0.0)
+                })
+                .sum();
+            if pain.is_finite() && best.is_none_or(|(_, bp)| pain < bp) {
+                best = Some((s, pain));
+            }
+        }
+        best.map(|(s, _)| s)
+    };
+
+    let iv_skew_25d = match (best_put_25, best_call_25) {
+        (Some((_, p_iv)), Some((_, c_iv))) => Some(p_iv - c_iv),
+        _ => None,
+    };
+
+    let term_structure: Vec<IvTermPoint> = term_acc
+        .into_iter()
+        .map(|(dte, (_, atm_iv, total_oi))| IvTermPoint {
+            expiry_ms: fetched_at_ms.saturating_add(dte.saturating_mul(86_400_000)),
+            dte_days: dte as f64,
+            atm_iv,
+            total_oi,
+        })
+        .collect();
 
     let gamma_flip_price = find_gamma_flip_price(spot_price, contracts, convention);
     let zero_gamma_zone = gamma_flip_price.map(|flip| {
@@ -680,6 +800,10 @@ pub fn compute_gex_profile(
         total_put_gex,
         total_gross_gamma,
         dealer_convention: convention,
+        total_net_dex,
+        max_pain_strike,
+        iv_skew_25d,
+        term_structure,
     })
 }
 
@@ -1020,5 +1144,24 @@ mod tests {
         assert_eq!(spot, 62_000.0);
         assert_eq!(parsed.len(), 1);
         assert!(parsed[0].mark_iv.is_finite());
+    }
+
+    #[test]
+    fn computes_dex_max_pain_iv_skew_and_term_structure() {
+        let contracts = vec![
+            OptionContractInput { strike: 90_000.0, option_type: OptionType::Put, open_interest: 200.0, mark_iv: 0.65, time_to_expiry_years: 30.0 / 365.25 },
+            OptionContractInput { strike: 100_000.0, option_type: OptionType::Call, open_interest: 500.0, mark_iv: 0.55, time_to_expiry_years: 30.0 / 365.25 },
+            OptionContractInput { strike: 100_000.0, option_type: OptionType::Put, open_interest: 500.0, mark_iv: 0.55, time_to_expiry_years: 30.0 / 365.25 },
+            OptionContractInput { strike: 110_000.0, option_type: OptionType::Call, open_interest: 200.0, mark_iv: 0.50, time_to_expiry_years: 30.0 / 365.25 },
+            OptionContractInput { strike: 100_000.0, option_type: OptionType::Call, open_interest: 100.0, mark_iv: 0.60, time_to_expiry_years: 7.0 / 365.25 },
+        ];
+        let profile = compute_gex_profile("BTC", 100_000.0, &contracts, DealerConvention::LongCallsShortPuts, 1_760_000_000_000).unwrap();
+        assert_eq!(profile.max_pain_strike, Some(100_000.0));
+        assert!(profile.total_net_dex.is_finite() && profile.total_net_dex > 0.0);
+        assert!(profile.iv_skew_25d.is_some());
+        assert!(profile.iv_skew_25d.unwrap() > 0.0); // put skew (0.65 - 0.50 > 0)
+        assert_eq!(profile.term_structure.len(), 2);
+        assert!((profile.term_structure[0].dte_days - 7.0).abs() < 0.5);
+        assert!((profile.term_structure[1].dte_days - 30.0).abs() < 0.5);
     }
 }

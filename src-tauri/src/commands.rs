@@ -786,6 +786,40 @@ pub fn compute_footprint_candles(
 }
 
 #[tauri::command]
+pub fn stream_options_flow(
+    window: WebviewWindow,
+    manager: State<'_, crate::options_flow::OptionsFlowManager>,
+    currency: String,
+    on_event: tauri::ipc::JavaScriptChannelId,
+) -> Result<(), String> {
+    ensure_local_window(&window)?;
+    let channel = on_event.channel_on(AsRef::<tauri::Webview<_>>::as_ref(&window).clone());
+    manager.start_stream(&currency, channel)
+}
+
+#[tauri::command]
+pub fn stop_options_flow(
+    window: WebviewWindow,
+    manager: State<'_, crate::options_flow::OptionsFlowManager>,
+    currency: String,
+) -> Result<(), String> {
+    ensure_local_window(&window)?;
+    manager.stop_stream(&currency);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_options_flow_snapshot(
+    window: WebviewWindow,
+    manager: State<'_, crate::options_flow::OptionsFlowManager>,
+    currency: String,
+) -> Result<(Vec<crate::options_flow::OptionFlowPrint>, crate::options_flow::OptionFlowSummary), String> {
+    ensure_local_window(&window)?;
+    let normalized = validate_deribit_currency(&currency)?;
+    Ok(manager.snapshot(normalized))
+}
+
+#[tauri::command]
 pub fn stop_market_stream(
     app: tauri::AppHandle,
     window: WebviewWindow,

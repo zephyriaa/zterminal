@@ -34,6 +34,13 @@ export interface ParsedOptionContract {
   underlyingPrice: number;
 }
 
+export interface IvTermPoint {
+  expiryMs: number;
+  dteDays: number;
+  atmIv: number;
+  totalOi: number;
+}
+
 export interface GexStrike {
   strike: number;
   callGex: number;
@@ -44,16 +51,25 @@ export interface GexStrike {
   putOI: number;
   callVolume: number;
   putVolume: number;
+  callDex?: number;
+  putDex?: number;
+  netDex?: number;
+  avgIv?: number;
 }
 
 export interface GexProfile {
   underlying: 'BTC' | 'ETH';
   indexPrice: number;
   gammaFlip: number | null;
+  zeroGammaZone?: { low: number; high: number } | null;
   totalCallGex: number;
   totalPutGex: number;
   netGex: number;
   totalGrossGamma: number;
+  totalNetDex?: number;
+  maxPainStrike?: number | null;
+  ivSkew25d?: number | null;
+  termStructure?: IvTermPoint[];
   callOiWall: number;
   putOiWall: number;
   callVolumeWall?: number;

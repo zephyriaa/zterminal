@@ -326,6 +326,17 @@ export interface DeribitGexStrikeNative {
   netGex: number;
   callOi: number;
   putOi: number;
+  callDex?: number;
+  putDex?: number;
+  netDex?: number;
+  avgIv?: number;
+}
+
+export interface IvTermPointNative {
+  expiryMs: number;
+  dteDays: number;
+  atmIv: number;
+  totalOi: number;
 }
 
 export interface DeribitGexProfileNative {
@@ -343,6 +354,10 @@ export interface DeribitGexProfileNative {
   totalPutGex: number;
   totalGrossGamma: number;
   dealerConvention: "DEALER_LONG_CALLS_SHORT_PUTS" | "DEALER_SHORT_ALL";
+  totalNetDex?: number;
+  maxPainStrike?: number | null;
+  ivSkew25d?: number | null;
+  termStructure?: IvTermPointNative[];
 }
 
 export async function computeDeribitGexProfileNative(request: {
@@ -566,6 +581,69 @@ export async function computeFootprintCandlesNative(request: {
     tickSize: request.tickSize,
     ...(request.imbalanceRatio !== undefined ? { imbalanceRatio: request.imbalanceRatio } : {}),
   });
+}
+
+export interface OptionFlowPrint {
+  id: string;
+  underlying: "BTC" | "ETH" | string;
+  instrument: string;
+  expiryMs: number;
+  dteDays: number;
+  strike: number;
+  optionType: "call" | "put";
+  side: "buy" | "sell";
+  contracts: number;
+  priceCoin: number;
+  indexPrice: number;
+  premiumUsd: number;
+  iv: number;
+  deltaNotionalUsd: number;
+  isBlock: boolean;
+  isSweep: boolean;
+  blockTradeId?: string | null;
+  sentiment: "bullish" | "bearish" | "neutral";
+  moneyness: "ITM" | "ATM" | "OTM";
+  tsMs: number;
+}
+
+export interface OptionFlowSummary {
+  underlying: string;
+  totalCallPremiumUsd: number;
+  totalPutPremiumUsd: number;
+  netPremiumUsd: number;
+  blockCount: number;
+  sweepCount: number;
+  callPutRatio: number;
+  updatedAtMs: number;
+}
+
+export type OptionsFlowFrame =
+  | { kind: "snapshot"; prints: OptionFlowPrint[]; summary: OptionFlowSummary }
+  | { kind: "print"; print: OptionFlowPrint; summary: OptionFlowSummary }
+  | { kind: "status"; state: string; detail?: string | null };
+
+export async function streamOptionsFlow(
+  currency: "BTC" | "ETH",
+  onFrame: (frame: OptionsFlowFrame) => void,
+): Promise<Channel<OptionsFlowFrame> | null> {
+  if (!isTauriRuntime()) return null;
+  const { Channel: TauriChannel } = await import("@tauri-apps/api/core");
+  const channel = new TauriChannel<OptionsFlowFrame>();
+  channel.onmessage = onFrame;
+  await invokeTauri<void>("stream_options_flow", { currency, onEvent: channel });
+  return channel;
+}
+
+export async function stopOptionsFlow(currency: "BTC" | "ETH"): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invokeTauri<void>("stop_options_flow", { currency });
+}
+
+export async function getOptionsFlowSnapshot(
+  currency: "BTC" | "ETH",
+): Promise<[OptionFlowPrint[], OptionFlowSummary] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<[OptionFlowPrint[], OptionFlowSummary]>("get_options_flow_snapshot", { currency });
 }
 
 export async function computeOrderFlowNative(request: {

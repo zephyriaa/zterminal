@@ -23,29 +23,41 @@ import type { DrawingAnchor, DrawingObject, DrawingType } from "@/lib/chart/cont
 import type {
   ChartOverlayInstance,
   FootprintOverlaySettings,
+  GexWallsOverlaySettings,
   LiquidationsOverlaySettings,
   OpenLevelsOverlaySettings,
+  OptionsFlowOverlaySettings,
 } from "@/lib/chart/overlays/contracts";
 import {
   bigTradesSettings,
   CVD_OVERLAY_ID,
   FOOTPRINT_OVERLAY_ID,
   FUNDING_RATE_OVERLAY_ID,
+  GEX_WALLS_OVERLAY_ID,
   HEATMAP_OVERLAY_ID,
   LIQUIDATIONS_OVERLAY_ID,
   OPEN_INTEREST_OVERLAY_ID,
   OPEN_LEVELS_OVERLAY_ID,
+  OPTIONS_FLOW_OVERLAY_ID,
   sanitizeFootprintSettings,
+  sanitizeGexWallsSettings,
   sanitizeLiquidationsSettings,
   sanitizeOpenLevelsSettings,
+  sanitizeOptionsFlowSettings,
 } from "@/lib/chart/overlays/contracts";
 import { formatCompactUsd, type BigTradeCluster } from "@/lib/chart/overlays/big-trades";
 import { BigTradesPrimitive } from "@/lib/chart/overlays/big-trades-primitive";
 import { FootprintPrimitive, computeFootprintCandlesAsync, type FootprintCandle } from "@/lib/chart/overlays/footprint-primitive";
+import { GexLevelsPrimitive } from "@/lib/chart/overlays/gex-levels-primitive";
 import { LiquidityHeatmapPrimitive } from "@/lib/chart/overlays/liquidity-heatmap-primitive";
 import { LiquidationsPrimitive } from "@/lib/chart/overlays/liquidations-primitive";
 import { OpenLevelsPrimitive, computeOpenLevelsAsync, type OpenLevel } from "@/lib/chart/overlays/open-levels-primitive";
+import { OptionsFlowPrimitive } from "@/lib/chart/overlays/options-flow-primitive";
 import { VolumeProfilePrimitive } from "@/lib/chart/overlays/volume-profile-primitive";
+import { inferOptionsUnderlying } from "@/lib/gex/options-flow-classifier";
+import { useGexSurface } from "@/lib/gex/use-gex-surface";
+import { useOptionsFlow } from "@/lib/gex/use-options-flow";
+import type { OptionFlowPrint } from "@/lib/desktop/runtime";
 import type { DrawingTool, MagnetMode } from "@/lib/chart/drawings/contracts";
 import { isDrawingVisible } from "@/lib/chart/drawings/geometry";
 import { DrawingPrimitive } from "@/lib/chart/drawings/primitive";
@@ -207,6 +219,8 @@ export function TerminalChart({
   const heatmapPrimitiveRef = useRef<LiquidityHeatmapPrimitive | null>(null);
   const footprintPrimitiveRef = useRef<FootprintPrimitive | null>(null);
   const liquidationsPrimitiveRef = useRef<LiquidationsPrimitive | null>(null);
+  const gexLevelsPrimitiveRef = useRef<GexLevelsPrimitive | null>(null);
+  const optionsFlowPrimitiveRef = useRef<OptionsFlowPrimitive | null>(null);
   const overlaySubSeriesRef = useRef<Map<string, ISeriesApi<any>>>(new Map());
   const [studyWarnings, setStudyWarnings] = useState<string[]>([]);
   const visibleDrawingsRef = useRef<DrawingObject[]>([]);
@@ -228,6 +242,7 @@ export function TerminalChart({
   const [internalReplayIndex, setInternalReplayIndex] = useState<number | null>(null);
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [hoveredBigTrade, setHoveredBigTrade] = useState<BigTradeCluster | null>(null);
+  const [hoveredOptionPrint, setHoveredOptionPrint] = useState<OptionFlowPrint | null>(null);
 
   const activeHeatmap = useMemo(() => overlays.some(o => o.id === HEATMAP_OVERLAY_ID && o.visible), [overlays]);
   const activeFootprintSettings = useMemo<FootprintOverlaySettings | null>(() => {
@@ -241,6 +256,23 @@ export function TerminalChart({
   const activeCvd = useMemo(() => overlays.some(o => o.id === CVD_OVERLAY_ID && o.visible), [overlays]);
   const activeOpenInterest = useMemo(() => overlays.some(o => o.id === OPEN_INTEREST_OVERLAY_ID && o.visible), [overlays]);
   const activeFundingRate = useMemo(() => overlays.some(o => o.id === FUNDING_RATE_OVERLAY_ID && o.visible), [overlays]);
+  const activeGexWallsSettings = useMemo<GexWallsOverlaySettings | null>(() => {
+    const found = overlays.find(o => o.id === GEX_WALLS_OVERLAY_ID && o.type === "gex-walls");
+    return found && found.visible ? sanitizeGexWallsSettings(found.settings) : null;
+  }, [overlays]);
+  const activeOptionsFlowSettings = useMemo<OptionsFlowOverlaySettings | null>(() => {
+    const found = overlays.find(o => o.id === OPTIONS_FLOW_OVERLAY_ID && o.type === "options-flow");
+    return found && found.visible ? sanitizeOptionsFlowSettings(found.settings) : null;
+  }, [overlays]);
+  const optionsUnderlying = inferOptionsUnderlying(symbol);
+  const { profile: gexProfile } = useGexSurface(optionsUnderlying ?? "BTC", {
+    refreshIntervalMs: 20_000,
+    enabled: Boolean(activeGexWallsSettings && optionsUnderlying && !snapshot),
+  });
+  const { prints: optionFlowPrints } = useOptionsFlow(
+    optionsUnderlying,
+    Boolean(activeOptionsFlowSettings && optionsUnderlying && !snapshot),
+  );
 
   const {
     lastTrade,
@@ -707,7 +739,7 @@ function applyZTerminalWatermark(
       window.removeEventListener("zterminal:capture-chart", onCapture);
       resizeObserver.disconnect();
       markerPlugin.current?.detach(); markerPlugin.current = null;
-      chart.remove(); chartRef.current = null; seriesRef.current = null; volumeSeriesRef.current = null; drawingPrimitiveRef.current = null; bigTradesPrimitiveRef.current = null; openLevelsPrimitiveRef.current = null; heatmapPrimitiveRef.current = null; footprintPrimitiveRef.current = null; liquidationsPrimitiveRef.current = null; indicatorSeriesRef.current.clear(); overlaySubSeriesRef.current.clear();
+      chart.remove(); chartRef.current = null; seriesRef.current = null; volumeSeriesRef.current = null; drawingPrimitiveRef.current = null; bigTradesPrimitiveRef.current = null; openLevelsPrimitiveRef.current = null; heatmapPrimitiveRef.current = null; footprintPrimitiveRef.current = null; liquidationsPrimitiveRef.current = null; gexLevelsPrimitiveRef.current = null; optionsFlowPrimitiveRef.current = null; indicatorSeriesRef.current.clear(); overlaySubSeriesRef.current.clear();
     };
   }, []);
 
@@ -822,8 +854,29 @@ function applyZTerminalWatermark(
     const liquidationsPrimitive = new LiquidationsPrimitive();
     mainSeries.attachPrimitive(liquidationsPrimitive);
     liquidationsPrimitiveRef.current = liquidationsPrimitive;
+    const gexLevelsPrimitive = new GexLevelsPrimitive();
+    mainSeries.attachPrimitive(gexLevelsPrimitive);
+    gexLevelsPrimitiveRef.current = gexLevelsPrimitive;
+    const optionsFlowPrimitive = new OptionsFlowPrimitive(setHoveredOptionPrint);
+    mainSeries.attachPrimitive(optionsFlowPrimitive);
+    optionsFlowPrimitiveRef.current = optionsFlowPrimitive;
     seriesMetaRef.current = null;
   }, [chartType]);
+
+  useEffect(() => {
+    gexLevelsPrimitiveRef.current?.setProfile(
+      activeGexWallsSettings && optionsUnderlying && effectiveReplayIndex == null && !snapshot ? gexProfile : null,
+      activeGexWallsSettings && optionsUnderlying && effectiveReplayIndex == null && !snapshot ? activeGexWallsSettings : null,
+    );
+  }, [activeGexWallsSettings, optionsUnderlying, gexProfile, effectiveReplayIndex, snapshot, chartType]);
+
+  useEffect(() => {
+    optionsFlowPrimitiveRef.current?.setPrints(
+      activeOptionsFlowSettings && optionsUnderlying && effectiveReplayIndex == null && !snapshot ? optionFlowPrints : [],
+      activeOptionsFlowSettings && optionsUnderlying && effectiveReplayIndex == null && !snapshot ? activeOptionsFlowSettings : null,
+      timeframe,
+    );
+  }, [activeOptionsFlowSettings, optionsUnderlying, optionFlowPrints, effectiveReplayIndex, snapshot, timeframe, chartType]);
 
   useEffect(() => {
     heatmapPrimitiveRef.current?.setFrames(
@@ -1351,6 +1404,26 @@ function applyZTerminalWatermark(
   return (
     <div className="relative h-full w-full bg-background" onDoubleClick={() => chartRef.current?.timeScale().fitContent()}>
       <div ref={chartContainerRef} className="absolute inset-0 z-10" />
+      {hoveredOptionPrint && (
+        <div className="pointer-events-none absolute right-3 top-10 z-50 min-w-56 rounded-[6px] border border-amber-400/30 bg-[#0c0e17]/95 px-3 py-2 font-mono text-[10px] shadow-xl backdrop-blur">
+          <div className="mb-1 flex items-center justify-between gap-4">
+            <span className="font-semibold text-amber-300">
+              OPTIONS {hoveredOptionPrint.isBlock ? "· BLOCK" : hoveredOptionPrint.isSweep ? "· SWEEP" : "· FLOW"}
+            </span>
+            <span className={hoveredOptionPrint.sentiment === "bullish" ? "font-semibold text-emerald-400" : "font-semibold text-rose-400"}>
+              {hoveredOptionPrint.sentiment.toUpperCase()}
+            </span>
+          </div>
+          <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-muted-foreground">
+            <span>Contract</span><span className="text-right text-foreground">{hoveredOptionPrint.instrument}</span>
+            <span>Side</span><span className="text-right text-foreground">{hoveredOptionPrint.side.toUpperCase()} {hoveredOptionPrint.contracts} ({hoveredOptionPrint.moneyness})</span>
+            <span>Premium</span><span className="text-right text-foreground">{formatCompactUsd(hoveredOptionPrint.premiumUsd)}</span>
+            <span>Δ Notional</span><span className="text-right text-foreground">{formatCompactUsd(hoveredOptionPrint.deltaNotionalUsd)}</span>
+            <span>IV / DTE</span><span className="text-right text-foreground">{(hoveredOptionPrint.iv * 100).toFixed(1)}% / {hoveredOptionPrint.dteDays.toFixed(1)}d</span>
+            <span>Spot</span><span className="text-right text-foreground">${hoveredOptionPrint.indexPrice.toLocaleString()}</span>
+          </div>
+        </div>
+      )}
       {hoveredBigTrade && (
         <div className="pointer-events-none absolute left-3 top-3 z-50 min-w-56 rounded-[6px] border border-white/[0.12] bg-[#0c0e17]/95 px-3 py-2 font-mono text-[10px] shadow-xl backdrop-blur">
           <div className="mb-1 flex items-center justify-between gap-4 text-foreground">
