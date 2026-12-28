@@ -30,6 +30,9 @@ const baseConfig: NextConfig = {
   },
   // `npm run build` is a release gate: type errors must fail the build.
   reactStrictMode: true,
+  experimental: {
+    agentUpgrade: "security",
+  },
   async redirects() {
     return [{
       source: "/",
@@ -121,6 +124,9 @@ const desktopExportConfig: NextConfig = {
     unoptimized: true,
   },
   reactStrictMode: true,
+  experimental: {
+    agentUpgrade: "security",
+  },
   typescript: {
     tsconfigPath: "tsconfig.desktop.json",
   },
