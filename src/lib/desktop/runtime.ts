@@ -507,6 +507,26 @@ export interface OrderFlowResponse {
     notional: number;
     tradeCount: number;
   }>;
+  autoThresholdUsd?: number;
+}
+
+export interface OpenLevelOutput {
+  kind: "dOpen" | "wOpen" | "mOpen" | "pdh" | "pdl" | "npoc";
+  label: string;
+  price: number;
+  startTime: number;
+  tested: boolean;
+}
+
+export async function computeOpenLevelsNative(
+  bars: OhlcvBarInput[],
+  utcOffsetMinutes = 0,
+): Promise<OpenLevelOutput[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<OpenLevelOutput[]>("compute_open_levels", {
+    bars,
+    utcOffsetMinutes,
+  });
 }
 
 export async function computeOrderFlowNative(request: {

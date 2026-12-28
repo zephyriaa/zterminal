@@ -7,6 +7,7 @@
 //! events into bars. Missing intervals are never synthesized.
 
 pub mod indicators;
+pub mod open_levels;
 pub mod order_flow;
 pub mod volume_profile;
 

@@ -756,6 +756,19 @@ pub fn compute_order_flow(
 }
 
 #[tauri::command]
+pub fn compute_open_levels(
+    window: WebviewWindow,
+    bars: Vec<zt_core::indicators::OhlcvBar>,
+    utc_offset_minutes: Option<i32>,
+) -> Result<Vec<zt_core::open_levels::OpenLevel>, String> {
+    ensure_local_window(&window)?;
+    Ok(zt_core::open_levels::compute_open_levels(
+        &bars,
+        utc_offset_minutes.unwrap_or(0),
+    ))
+}
+
+#[tauri::command]
 pub fn stop_market_stream(
     app: tauri::AppHandle,
     window: WebviewWindow,

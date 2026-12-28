@@ -1,10 +1,10 @@
 import type { Coordinate, IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesPrimitive, PrimitiveHoveredItem, SeriesAttachedParameter, Time } from "lightweight-charts";
 import type { BigTradesOverlaySettings } from "./contracts";
-import type { BigTradeCluster } from "./big-trades";
+import { formatCompactUsd, type BigTradeCluster } from "./big-trades";
 import { alignToTimeframe } from "@/lib/market/session";
 import type { Timeframe } from "@/lib/market/types";
 
-type ProjectedCluster = BigTradeCluster & { x: Coordinate; y: Coordinate; radius: number; color: string; opacity: number };
+type ProjectedCluster = BigTradeCluster & { x: Coordinate; y: Coordinate; radius: number; color: string; opacity: number; showLabel: boolean };
 
 class BigTradesRenderer implements IPrimitivePaneRenderer {
   constructor(private readonly read: () => ProjectedCluster[]) {}
@@ -13,15 +13,31 @@ class BigTradesRenderer implements IPrimitivePaneRenderer {
     target.useMediaCoordinateSpace(({ context }) => {
       for (const cluster of this.read()) {
         context.save();
+        if (cluster.isBurst) {
+          context.globalAlpha = 0.45;
+          context.lineWidth = 1.5;
+          context.strokeStyle = cluster.color;
+          context.beginPath();
+          context.arc(cluster.x, cluster.y, cluster.radius + 3.5, 0, Math.PI * 2);
+          context.stroke();
+        }
         context.globalAlpha = cluster.opacity;
         context.fillStyle = cluster.color;
         context.beginPath();
         context.arc(cluster.x, cluster.y, cluster.radius, 0, Math.PI * 2);
         context.fill();
-        context.globalAlpha = 0.88;
+        context.globalAlpha = 0.9;
         context.lineWidth = 1;
         context.strokeStyle = cluster.color;
         context.stroke();
+        if (cluster.showLabel && cluster.radius >= 11 && typeof context.fillText === "function") {
+          context.globalAlpha = 0.96;
+          context.fillStyle = "#090a0e";
+          context.font = `700 ${cluster.radius >= 17 ? 10 : 8}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          context.textAlign = "center";
+          context.textBaseline = "middle";
+          context.fillText(formatCompactUsd(cluster.notional), cluster.x, cluster.y + 0.5);
+        }
         context.restore();
       }
     });
@@ -78,9 +94,10 @@ export class BigTradesPrimitive implements ISeriesPrimitive<Time> {
         ...cluster,
         x,
         y,
-        radius: Math.max(4, Math.min(22, 4 + 18 * Math.sqrt(Math.max(0, amount) / max))),
+        radius: Math.max(5, Math.min(26, 5 + 21 * Math.sqrt(Math.max(0, amount) / max))),
         color: cluster.side === "buy" ? this.settings!.buyColor : this.settings!.sellColor,
         opacity,
+        showLabel: this.settings!.showLabels !== false,
       };
     }).filter((cluster): cluster is ProjectedCluster => cluster !== null);
   }

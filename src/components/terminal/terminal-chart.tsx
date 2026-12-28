@@ -20,10 +20,11 @@ import { createDrawingCoordinates } from "@/lib/chart/lightweight-adapter";
 import { intervalMs } from "@/lib/local-research/dataset";
 import type { DrawingCoordinates } from "@/lib/chart/drawings/coordinates";
 import type { DrawingAnchor, DrawingObject, DrawingType } from "@/lib/chart/contracts";
-import type { ChartOverlayInstance } from "@/lib/chart/overlays/contracts";
-import { bigTradesSettings } from "@/lib/chart/overlays/contracts";
-import { type BigTradeCluster } from "@/lib/chart/overlays/big-trades";
+import type { ChartOverlayInstance, OpenLevelsOverlaySettings } from "@/lib/chart/overlays/contracts";
+import { bigTradesSettings, OPEN_LEVELS_OVERLAY_ID, sanitizeOpenLevelsSettings } from "@/lib/chart/overlays/contracts";
+import { formatCompactUsd, type BigTradeCluster } from "@/lib/chart/overlays/big-trades";
 import { BigTradesPrimitive } from "@/lib/chart/overlays/big-trades-primitive";
+import { OpenLevelsPrimitive, computeOpenLevelsAsync, type OpenLevel } from "@/lib/chart/overlays/open-levels-primitive";
 import { VolumeProfilePrimitive } from "@/lib/chart/overlays/volume-profile-primitive";
 import type { DrawingTool, MagnetMode } from "@/lib/chart/drawings/contracts";
 import { isDrawingVisible } from "@/lib/chart/drawings/geometry";
@@ -182,6 +183,7 @@ export function TerminalChart({
   const drawingCoordinatesRef = useRef<DrawingCoordinates | null>(null);
   const bigTradesPrimitiveRef = useRef<BigTradesPrimitive | null>(null);
   const volumeProfilePrimitiveRef = useRef<VolumeProfilePrimitive | null>(null);
+  const openLevelsPrimitiveRef = useRef<OpenLevelsPrimitive | null>(null);
   const [studyWarnings, setStudyWarnings] = useState<string[]>([]);
   const visibleDrawingsRef = useRef<DrawingObject[]>([]);
   const drawingPreviewRef = useRef<DrawingObject | null>(null);
@@ -222,6 +224,11 @@ export function TerminalChart({
   const tfSec = TIMEFRAME_SECONDS[timeframe];
   const effectiveReplayIndex = replayIndex ?? (replayEnabled ? Math.min(Math.max(0, bars.length - 1), internalReplayIndex ?? Math.max(0, bars.length - Math.min(120, bars.length))) : null);
   const activeBigTradesSettings = useMemo(() => bigTradesSettings(overlays), [overlays]);
+  const activeOpenLevelsSettings = useMemo<OpenLevelsOverlaySettings | null>(() => {
+    const found = overlays.find(item => item.id === OPEN_LEVELS_OVERLAY_ID && item.type === "open-levels");
+    return found && found.visible ? sanitizeOpenLevelsSettings(found.settings) : null;
+  }, [overlays]);
+  const [openLevels, setOpenLevels] = useState<OpenLevel[]>([]);
 
   useEffect(() => { barsRef.current = bars; }, [bars]);
 
@@ -753,10 +760,30 @@ function applyZTerminalWatermark(
     const volumeProfilePrimitive = new VolumeProfilePrimitive();
     mainSeries.attachPrimitive(volumeProfilePrimitive);
     volumeProfilePrimitiveRef.current = volumeProfilePrimitive;
+    const openLevelsPrimitive = new OpenLevelsPrimitive();
+    mainSeries.attachPrimitive(openLevelsPrimitive);
+    openLevelsPrimitiveRef.current = openLevelsPrimitive;
     seriesMetaRef.current = null;
   }, [chartType]);
 
   useEffect(() => { volumeProfilePrimitiveRef.current?.setProfile(volumeProfile, contract.tickSize); }, [volumeProfile, contract.tickSize, chartType]);
+
+  useEffect(() => {
+    if (!activeOpenLevelsSettings || !availableBars.length) {
+      setOpenLevels([]);
+      return;
+    }
+    let cancelled = false;
+    const offsetMinutes = timezone === "Asia/Dubai" ? 240 : timezone === "Asia/Tokyo" ? 540 : 0;
+    void computeOpenLevelsAsync(availableBars, offsetMinutes).then(levels => {
+      if (!cancelled) setOpenLevels(levels);
+    });
+    return () => { cancelled = true; };
+  }, [activeOpenLevelsSettings, availableBars, timezone]);
+
+  useEffect(() => {
+    openLevelsPrimitiveRef.current?.setLevels(openLevels, activeOpenLevelsSettings);
+  }, [openLevels, activeOpenLevelsSettings, chartType]);
 
   useEffect(() => {
     if (Number.isFinite(contract.tickSize) && contract.tickSize > 0) seriesRef.current?.applyOptions({ priceFormat: { type: "price", minMove: contract.tickSize } });
@@ -892,10 +919,18 @@ function applyZTerminalWatermark(
 
     if (delta === "noop") return;
 
+    const paneIndexByStudy = new Map<string, number>();
+    let nextIndicatorPane = indicators.volume ? 2 : 1;
+    for (const study of activeStudies) {
+      if (study.paneId !== "price") {
+        paneIndexByStudy.set(study.id, nextIndicatorPane++);
+      }
+    }
+
     const ensureOutputSeries = (study: IndicatorInstance, output: IndicatorInstance["outputs"][number]) => {
       const key = `${study.id}:${output.id}`;
       let series = indicatorSeriesRef.current.get(key);
-      const paneIndex = study.paneId === "price" ? 0 : indicators.volume ? 2 : 1;
+      const paneIndex = study.paneId === "price" ? 0 : (paneIndexByStudy.get(study.id) ?? (indicators.volume ? 2 : 1));
       const common = {
         color: output.color,
         lineWidth: output.width as 1 | 2 | 3 | 4,
@@ -1118,10 +1153,12 @@ function applyZTerminalWatermark(
     <div className="relative h-full w-full bg-background" onDoubleClick={() => chartRef.current?.timeScale().fitContent()}>
       <div ref={chartContainerRef} className="absolute inset-0 z-10" />
       {hoveredBigTrade && (
-        <div className="pointer-events-none absolute left-3 top-3 z-50 min-w-56 border hairline bg-panel/95 px-3 py-2 font-mono text-[10px] shadow-lg backdrop-blur">
+        <div className="pointer-events-none absolute left-3 top-3 z-50 min-w-56 rounded-[6px] border border-white/[0.12] bg-[#0c0e17]/95 px-3 py-2 font-mono text-[10px] shadow-xl backdrop-blur">
           <div className="mb-1 flex items-center justify-between gap-4 text-foreground">
-            <span>BIG TRADES</span>
-            <span className={hoveredBigTrade.side === "buy" ? "text-pos" : "text-neg"}>{hoveredBigTrade.side.toUpperCase()}</span>
+            <span className="font-semibold tracking-wider">BIG ORDER {hoveredBigTrade.isBurst ? "· BURST" : ""}</span>
+            <span className={hoveredBigTrade.side === "buy" ? "font-semibold text-emerald-400" : "font-semibold text-rose-400"}>
+              {hoveredBigTrade.side.toUpperCase()} {formatCompactUsd(hoveredBigTrade.notional)}
+            </span>
           </div>
           <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-muted-foreground">
             <span>Provider</span><span className="text-right text-foreground">{hoveredBigTrade.provider}</span>

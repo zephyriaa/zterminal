@@ -2,10 +2,13 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import {
+  Activity,
   AreaChart,
   BarChart3,
   CandlestickChart,
+  ChevronDown,
   Columns2,
+  Flame,
   Grid2X2,
   Layers3,
   LineChart,
@@ -14,6 +17,8 @@ import {
   Rewind,
   Rows2,
   SlidersHorizontal,
+  Sparkles,
+  Target,
 } from "lucide-react";
 import type { ChartType } from "@/lib/chart/contracts";
 import type { Timeframe } from "@/lib/market/types";
@@ -21,6 +26,17 @@ import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { MultiChartLayout } from "@/stores/multi-chart";
 import { IS_DESKTOP_EXPORT, isTauriRuntime } from "@/lib/desktop/runtime";
+import {
+  BIG_TRADES_OVERLAY_ID,
+  CVD_OVERLAY_ID,
+  FOOTPRINT_OVERLAY_ID,
+  GEX_WALLS_OVERLAY_ID,
+  HEATMAP_OVERLAY_ID,
+  OPEN_LEVELS_OVERLAY_ID,
+  OPTIONS_FLOW_OVERLAY_ID,
+  type BigTradesOverlaySettings,
+  type ChartOverlayInstance,
+} from "@/lib/chart/overlays/contracts";
 
 const TIMEFRAMES: { value: Timeframe; label: string }[] = [
   { value: "1m", label: "1m" },
@@ -63,15 +79,30 @@ type Props = {
   replay?: boolean;
   onReplay?: () => void;
   onRefresh?: () => void;
+  overlays?: readonly ChartOverlayInstance[];
+  onToggleOverlay?: (id: string) => void;
+  onSetBigTradesPreset?: (minimumNotional: number, autoThreshold: boolean) => void;
+  onToggleOptionsSuite?: () => void;
+  onOpenOptionsHub?: () => void;
 };
 
 export function ChartToolbar(props: Props) {
   const [showLayoutMenu, setShowLayoutMenu] = useState(false);
   const [showProviderMenu, setShowProviderMenu] = useState(false);
+  const [showBigOrdersMenu, setShowBigOrdersMenu] = useState(false);
   const [hideCoinbase, setHideCoinbase] = useState(IS_DESKTOP_EXPORT);
   const providerButtonRef = useRef<HTMLButtonElement>(null);
   const layoutButtonRef = useRef<HTMLButtonElement>(null);
   const currentLayout = props.layout ?? "1";
+  const overlays = props.overlays ?? [];
+  const isOverlayOn = (id: string) => overlays.some(o => o.id === id && o.visible);
+  const bigOrdersOn = isOverlayOn(BIG_TRADES_OVERLAY_ID);
+  const heatmapOn = isOverlayOn(HEATMAP_OVERLAY_ID);
+  const footprintOn = isOverlayOn(FOOTPRINT_OVERLAY_ID);
+  const cvdOn = isOverlayOn(CVD_OVERLAY_ID);
+  const levelsOn = isOverlayOn(OPEN_LEVELS_OVERLAY_ID);
+  const optionsOn = isOverlayOn(GEX_WALLS_OVERLAY_ID) || isOverlayOn(OPTIONS_FLOW_OVERLAY_ID);
+  const bigSettings = overlays.find(o => o.id === BIG_TRADES_OVERLAY_ID)?.settings as BigTradesOverlaySettings | undefined;
   useEffect(() => {
     if (isTauriRuntime()) setHideCoinbase(true);
   }, []);
@@ -165,6 +196,124 @@ export function ChartToolbar(props: Props) {
         <Layers3 className="h-3 w-3" />
         Indicators
       </button>
+
+      {/* OpenMarket-Simple 1-Click Flow Strip */}
+      {!props.archived && props.onToggleOverlay && (
+        <div className="hidden lg:flex items-center gap-0.5" aria-label="Quick order flow and options toggles">
+          <div className="flex items-center">
+            <button
+              type="button"
+              className={cn("zt-chart-toolbar-button rounded-r-none pr-1", bigOrdersOn && "is-active text-emerald-300")}
+              aria-pressed={bigOrdersOn}
+              onClick={() => props.onToggleOverlay?.(BIG_TRADES_OVERLAY_ID)}
+              title="Toggle whale Big Orders bubbles"
+            >
+              <Sparkles className="h-3 w-3" />
+              Big
+            </button>
+            <Popover open={showBigOrdersMenu} onOpenChange={setShowBigOrdersMenu}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Big Orders size presets"
+                  className={cn("zt-chart-toolbar-button rounded-l-none border-l-0 px-1", bigOrdersOn && "is-active text-emerald-300")}
+                >
+                  <ChevronDown className="h-2.5 w-2.5" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="zt-chart-toolbar-menu w-auto min-w-[168px] p-1.5">
+                <div className="px-1.5 pb-1 mb-1 text-[10px] text-[#a5a0b8] border-b border-white/[0.08] uppercase tracking-[0.1em] font-semibold">
+                  Big Orders Threshold
+                </div>
+                <div className="grid grid-cols-1 gap-0.5">
+                  {[
+                    { label: "Auto (top 2%, ≥$50K)", min: 50_000, auto: true },
+                    { label: "$25K+ (Alts)", min: 25_000, auto: false },
+                    { label: "$100K+", min: 100_000, auto: false },
+                    { label: "$500K+ (Whales)", min: 500_000, auto: false },
+                    { label: "$1M+ (Blocks)", min: 1_000_000, auto: false },
+                  ].map(preset => {
+                    const active = bigOrdersOn && Boolean(bigSettings?.autoThreshold) === preset.auto && bigSettings?.minimumNotional === preset.min;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          props.onSetBigTradesPreset?.(preset.min, preset.auto);
+                          setShowBigOrdersMenu(false);
+                        }}
+                        className={cn(
+                          "w-full text-left px-2 py-1 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center justify-between",
+                          active ? "text-emerald-300 bg-emerald-500/10 font-semibold" : "text-[#cfcadc]"
+                        )}
+                      >
+                        <span>{preset.label}</span>
+                        {active && <span className="text-[10px]">✓</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
+          </div>
+          <button
+            type="button"
+            className={cn("zt-chart-toolbar-button", heatmapOn && "is-active text-sky-300")}
+            aria-pressed={heatmapOn}
+            onClick={() => props.onToggleOverlay?.(HEATMAP_OVERLAY_ID)}
+            title="Toggle L2 Liquidity Heatmap"
+          >
+            <Flame className="h-3 w-3" />
+            Map
+          </button>
+          <button
+            type="button"
+            className={cn("zt-chart-toolbar-button", footprintOn && "is-active text-violet-300")}
+            aria-pressed={footprintOn}
+            onClick={() => props.onToggleOverlay?.(FOOTPRINT_OVERLAY_ID)}
+            title="Toggle Footprint Clusters"
+          >
+            FP
+          </button>
+          <button
+            type="button"
+            className={cn("zt-chart-toolbar-button", cvdOn && "is-active text-cyan-300")}
+            aria-pressed={cvdOn}
+            onClick={() => props.onToggleOverlay?.(CVD_OVERLAY_ID)}
+            title="Toggle CVD & Delta pane"
+          >
+            <Activity className="h-3 w-3" />
+            CVD
+          </button>
+          <button
+            type="button"
+            className={cn("zt-chart-toolbar-button", optionsOn && "is-active text-amber-300")}
+            aria-pressed={optionsOn}
+            onClick={() => {
+              if (props.onToggleOptionsSuite) props.onToggleOptionsSuite();
+              else props.onToggleOverlay?.(GEX_WALLS_OVERLAY_ID);
+            }}
+            onContextMenu={e => {
+              if (!props.onOpenOptionsHub) return;
+              e.preventDefault();
+              props.onOpenOptionsHub();
+            }}
+            title="Toggle Deribit GEX Walls & Options Flow (right-click for Options Hub)"
+          >
+            <Target className="h-3 w-3" />
+            Opts
+          </button>
+          <button
+            type="button"
+            className={cn("zt-chart-toolbar-button", levelsOn && "is-active text-fuchsia-300")}
+            aria-pressed={levelsOn}
+            onClick={() => props.onToggleOverlay?.(OPEN_LEVELS_OVERLAY_ID)}
+            title="Toggle Open Levels (dOpen, wOpen, mOpen, PDH, PDL, nPOC)"
+          >
+            Lvls
+          </button>
+        </div>
+      )}
 
       {!props.archived && props.onReplay && (
         <button

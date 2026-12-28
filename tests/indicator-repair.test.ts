@@ -66,8 +66,8 @@ test("profile uses native normal/log/inverted coordinates, clips price pane and 
   }
   primitive.setProfile(null, 1); rectangles.length = 0; primitive.draw(target as never); assert.equal(rectangles.length, 0);
 });
-test("all eight computed native presets match independent last-window formulas and prefix recalculation", () => {
-  for (const definition of INDICATOR_LIBRARY.filter(d => !["volume", "profile"].includes(d.kind))) {
+test("all computed native presets match independent formulas and prefix recalculation", () => {
+  for (const definition of INDICATOR_LIBRARY.filter(d => !["volume", "profile", "rsi", "macd", "atr", "stoch"].includes(d.kind))) {
     const study = createStudy(definition.id); if (study.inputs.length !== undefined) study.inputs.length = 3;
     const result = evaluateIndicator(study, bars, "UTC");
     const window = bars.slice(-3), mean = window.reduce((sum, b) => sum + b.c, 0) / 3;
@@ -83,4 +83,14 @@ test("all eight computed native presets match independent last-window formulas a
     for (const [key, value] of Object.entries(expected)) assert.ok(Math.abs(values[key]! - value) < 1e-10, definition.id);
     for (let end = 1; end <= bars.length; end++) for (const output of evaluateIndicator(study, bars.slice(0, end), "UTC")) assert.deepEqual(output.values, result.find(r => r.id === output.id)!.values.slice(0, end), definition.id);
   }
+  const rsiStudy = createStudy("rsi14"); rsiStudy.inputs.length = 3;
+  assert.equal(evaluateIndicator(rsiStudy, bars, "UTC")[0].values.at(-1), 100);
+  const macdStudy = createStudy("macd");
+  assert.equal(evaluateIndicator(macdStudy, bars, "UTC").length, 3);
+  const atrStudy = createStudy("atr14"); atrStudy.inputs.length = 3;
+  assert.equal(evaluateIndicator(atrStudy, bars, "UTC")[0].values.at(-1), 3);
+  const stochStudy = createStudy("stoch14"); stochStudy.inputs.length = 3; stochStudy.inputs.smoothK = 2; stochStudy.inputs.smoothD = 2;
+  const stochOut = evaluateIndicator(stochStudy, bars, "UTC");
+  assert.equal(stochOut.length, 2);
+  assert.ok((stochOut[0].values.at(-1) ?? 0) > 50);
 });

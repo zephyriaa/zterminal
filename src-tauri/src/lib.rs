@@ -65,6 +65,7 @@ pub fn run() {
             commands::compute_indicators,
             commands::compute_volume_profile,
             commands::compute_order_flow,
+            commands::compute_open_levels,
             commands::stop_market_stream,
             commands::start_native_sign_in,
             commands::get_native_session,

@@ -100,6 +100,9 @@ pub struct OrderFlowResponse {
     pub big_trades: Vec<BigTradePrint>,
     /// Detected absorption clusters.
     pub absorption_signals: Vec<AbsorptionSignal>,
+    /// Adaptive 98th-percentile trade notional threshold (USD, clamped >= $10,000).
+    #[serde(default)]
+    pub auto_threshold_usd: f64,
 }
 
 /// Computes order-flow delta, CVD series, big prints, and absorption signals.
@@ -136,6 +139,7 @@ pub fn compute_order_flow(
             cvd_series: Vec::new(),
             big_trades: Vec::new(),
             absorption_signals: Vec::new(),
+            auto_threshold_usd: 10_000.0,
         });
     }
 
@@ -147,6 +151,7 @@ pub fn compute_order_flow(
     let mut cvd_series = Vec::new();
     let mut big_trades = Vec::new();
     let mut absorption_signals = Vec::new();
+    let mut notionals: Vec<f64> = Vec::with_capacity(trades.len());
 
     struct BucketAcc {
         timestamp: i64,
@@ -219,6 +224,7 @@ pub fn compute_order_flow(
         if !notional.is_finite() {
             return Err("Order flow notional overflowed to non-finite value".into());
         }
+        notionals.push(notional);
         let side = if trade.is_buyer_maker {
             total_sell_vol += trade.qty;
             TradeSide::Sell
@@ -288,6 +294,14 @@ pub fn compute_order_flow(
         return Err("Order flow delta overflowed to non-finite value".into());
     }
 
+    notionals.sort_by(|a, b| a.total_cmp(b));
+    let p98_idx = ((notionals.len().saturating_sub(1)) * 98) / 100;
+    let auto_threshold_usd = notionals
+        .get(p98_idx)
+        .copied()
+        .unwrap_or(10_000.0)
+        .max(10_000.0);
+
     Ok(OrderFlowResponse {
         total_buy_vol,
         total_sell_vol,
@@ -295,6 +309,7 @@ pub fn compute_order_flow(
         cvd_series,
         big_trades,
         absorption_signals,
+        auto_threshold_usd,
     })
 }
 
@@ -399,5 +414,20 @@ mod tests {
             OrderFlowTradeInput { price: 1.0, qty: 1e308, is_buyer_maker: true, ts_ms: 2100 },
         ];
         assert!(compute_order_flow(&vol_overflow_only, Some(1000), None).is_err());
+    }
+
+    #[test]
+    fn computes_adaptive_auto_threshold_usd() {
+        let trades: Vec<OrderFlowTradeInput> = (1..=100)
+            .map(|i| OrderFlowTradeInput {
+                price: 100.0,
+                qty: i as f64 * 10.0,
+                is_buyer_maker: i % 2 == 0,
+                ts_ms: i * 100,
+            })
+            .collect();
+        let res = compute_order_flow(&trades, Some(1000), None).unwrap();
+        // 98th percentile of [1000..=100000] is index 97 -> 98_000.0
+        assert!((res.auto_threshold_usd - 98_000.0).abs() <= 1e-6);
     }
 }

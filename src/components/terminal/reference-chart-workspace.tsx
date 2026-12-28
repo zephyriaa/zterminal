@@ -21,6 +21,12 @@ import { MARKET_PROVIDERS, type MarketProvider, type Bar, type Timeframe } from 
 import { useMarketContract } from "@/hooks/use-market-contract";
 import { ChartToolbar } from "./chart-toolbar";
 import { chartDocumentKey, createChartDocument, PRIMARY_CHART_ID, type InstrumentKey, type DrawingObject } from "@/lib/chart/contracts";
+import {
+  createDefaultOverlay,
+  createSmartBigTradesOverlay,
+  GEX_WALLS_OVERLAY_ID,
+  OPTIONS_FLOW_OVERLAY_ID,
+} from "@/lib/chart/overlays/contracts";
 import { useChartDocuments } from "@/stores/chart-documents";
 import type { DrawingTool, MagnetMode } from "@/lib/chart/drawings/contracts";
 import { MultiChartGrid } from "./multi-chart-grid";
@@ -197,6 +203,36 @@ export function ReferenceChartWorkspace() {
             onChartType={next => useChartDocuments.getState().setChartType(chartDocumentId, next)}
             onIndicators={() => setIndicatorsOpen(true)}
             onSettings={() => setSettingsOpen(true)}
+            overlays={chartDocument.overlays}
+            onToggleOverlay={id => {
+              const store = useChartDocuments.getState();
+              const existing = store.documents[chartDocumentId]?.overlays.find(o => o.id === id);
+              if (existing?.visible) {
+                store.removeOverlay(chartDocumentId, id);
+              } else {
+                const created = createDefaultOverlay(id);
+                if (created) store.setOverlay(chartDocumentId, created);
+              }
+            }}
+            onSetBigTradesPreset={(minNotional, autoThreshold) => {
+              useChartDocuments.getState().setOverlay(chartDocumentId, createSmartBigTradesOverlay(minNotional, autoThreshold));
+            }}
+            onToggleOptionsSuite={() => {
+              const store = useChartDocuments.getState();
+              const current = store.documents[chartDocumentId]?.overlays ?? [];
+              const anyOn = current.some(o => (o.id === GEX_WALLS_OVERLAY_ID || o.id === OPTIONS_FLOW_OVERLAY_ID) && o.visible);
+              if (anyOn) {
+                store.removeOverlay(chartDocumentId, GEX_WALLS_OVERLAY_ID);
+                store.removeOverlay(chartDocumentId, OPTIONS_FLOW_OVERLAY_ID);
+              } else {
+                const walls = createDefaultOverlay(GEX_WALLS_OVERLAY_ID);
+                const flow = createDefaultOverlay(OPTIONS_FLOW_OVERLAY_ID);
+                if (walls) store.setOverlay(chartDocumentId, walls);
+                if (flow) store.setOverlay(chartDocumentId, flow);
+                dock.openPanel("gex");
+              }
+            }}
+            onOpenOptionsHub={() => dock.openPanel("gex")}
             onReturnLive={() => useResearch.setState({ chartResult: null, selectedTrade: null })}
             onLayoutChange={setMultiChartLayout}
             onProviderChange={next => {

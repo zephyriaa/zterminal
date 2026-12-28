@@ -18,7 +18,16 @@ export type BigTradeCluster = {
   provider: TradeEvent["provider"];
   symbol: string;
   granularity: "individual" | "aggregate" | "unknown";
+  isBurst?: boolean;
 };
+
+export function formatCompactUsd(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "$0";
+  if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(value >= 10_000_000_000 ? 0 : 1)}B`;
+  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1)}M`;
+  if (value >= 1_000) return `$${(value / 1_000).toFixed(value >= 100_000 ? 0 : 1)}K`;
+  return `$${Math.round(value)}`;
+}
 
 export type BigTradesSnapshot = {
   calculationVersion: typeof BIG_TRADES_CALCULATION_VERSION;
@@ -75,10 +84,17 @@ export function aggregateBigTrades(
       granularity: tradeGranularity(trade),
     });
   }
+  const allClusters = [...grouped.values()].map(cluster => ({ ...cluster, isBurst: cluster.count >= 3 }));
+  let effectiveMin = settings.minimumNotional;
+  if (settings.autoThreshold && allClusters.length >= 10) {
+    const sortedNotionals = allClusters.map(c => c.notional).sort((a, b) => a - b);
+    const p98 = sortedNotionals[Math.ceil((sortedNotionals.length - 1) * 0.98)] ?? 0;
+    effectiveMin = Math.max(settings.minimumNotional, p98);
+  }
   return {
     calculationVersion: BIG_TRADES_CALCULATION_VERSION,
-    clusters: [...grouped.values()]
-      .filter(cluster => cluster.notional >= settings.minimumNotional)
+    clusters: allClusters
+      .filter(cluster => cluster.notional >= effectiveMin)
       .sort((left, right) => left.timestamp - right.timestamp || left.price - right.price || left.side.localeCompare(right.side)),
   };
 }
