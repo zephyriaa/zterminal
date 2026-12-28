@@ -114,23 +114,11 @@
   border-radius: 6px;
 }
 
-.brandMarkFrame {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  overflow: hidden;
-  border: 1px solid rgba(154, 199, 229, 0.18);
-  background: #10171d;
-}
-
 .brandMarkImage {
   display: block;
-  width: 28px;
-  height: 28px;
-  max-width: none;
+  width: 22px;
+  height: 19px;
+  flex-shrink: 0;
   object-fit: contain;
 }
 

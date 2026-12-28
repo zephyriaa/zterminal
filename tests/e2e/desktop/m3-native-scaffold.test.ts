@@ -324,7 +324,7 @@ test("M3 - cohesive obsidian-violet visual polish across chart toolbar, chrome, 
     "utf-8",
   );
   assert.ok(
-    dashboardCss.includes("radial-gradient") && dashboardCss.includes("rgba(181, 162, 232"),
-    "dashboard.module.css must use obsidian radial ambient glow and violet card hover elevation",
+    dashboardCss.includes("radial-gradient") && dashboardCss.includes("rgba(83, 139, 178"),
+    "dashboard.module.css must use Slate & Steel Blue radial ambient glow and accent styling",
   );
 });

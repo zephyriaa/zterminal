@@ -100,9 +100,9 @@ export function IndicatorsBrowser(props: BrowserProps) {
           type="button"
           onClick={() => applyBundle(bundle.id)}
           title={bundle.description}
-          className="flex items-center gap-1 rounded-[5px] border border-white/[0.1] bg-white/[0.03] px-2 py-1 text-[10px] font-medium text-[#d8d3e6] hover:border-[#b5a2e8]/45 hover:bg-[#b5a2e8]/12 transition-colors"
+          className="flex items-center gap-1 rounded-[5px] border border-[#344b5f] bg-[#233341]/50 px-2 py-1 text-[10px] font-medium text-[#c4d2de] hover:border-[#9ac7e5]/45 hover:bg-[#538bb2]/20 transition-colors"
         >
-          <Sparkles size={11} className="text-[#c4b5fd]" />
+          <Sparkles size={11} className="text-[#9ac7e5]" />
           {bundle.label}
         </button>
       ))}

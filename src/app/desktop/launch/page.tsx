@@ -1,5 +1,6 @@
 "use client";
 import React, { useEffect } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { Monitor } from 'lucide-react';
@@ -18,23 +19,35 @@ export default function LaunchPage() {
   };
 
   return (
-    <div className="h-screen w-screen bg-[#020205] text-white flex flex-col items-center justify-center p-8">
-      <div className="w-full max-w-sm flex flex-col items-center">
-        {/* Logo mock */}
-        <div className="mb-6 relative w-24 h-24 flex items-center justify-center bg-gradient-to-br from-white/10 to-transparent rounded-2xl border border-white/10 shadow-[0_0_40px_rgba(255,255,255,0.1)]">
-          <span className="text-5xl font-light text-white tracking-tighter">Z</span>
+    <div
+      className="flex h-screen w-screen flex-col items-center justify-center p-8 text-[#f1f5f9]"
+      style={{
+        background:
+          "radial-gradient(ellipse 70% 48% at 50% -10%, rgba(83, 139, 178, 0.2), transparent 68%), #10171d",
+      }}
+    >
+      <div className="flex w-full max-w-sm flex-col items-center">
+        <div className="mb-6 flex h-24 w-24 items-center justify-center">
+          <Image
+            src="/brand/brandmark.svg"
+            alt="ZTerminal"
+            width={48}
+            height={42}
+            unoptimized
+            className="object-contain"
+          />
         </div>
-        
-        <h1 className="text-2xl tracking-widest font-light mb-2">ZTERMINAL</h1>
-        <p className="text-sm text-gray-400 mb-10">Research infrastructure for traders</p>
 
-        <p className="mb-4 text-center text-xs text-gray-400">Cloud sign-in is not yet available in the Windows app. Your local research remains on this device.</p>
+        <h1 className="mb-2 text-2xl font-light tracking-widest text-[#f1f5f9]">ZTERMINAL</h1>
+        <p className="mb-10 text-sm text-[#a6b7c7]">Research infrastructure for traders</p>
 
-        <button 
+        <p className="mb-4 text-center text-xs text-[#a6b7c7]">Cloud sign-in is not yet available in the Windows app. Your local research remains on this device.</p>
+
+        <button
           onClick={handleOffline}
-          className="w-full flex items-center justify-center gap-2 bg-transparent border border-white/10 hover:bg-white/5 text-gray-300 py-3 px-4 rounded-lg transition-colors font-medium text-sm"
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#344b5f] bg-[#18232d] px-4 py-3 text-sm font-medium text-[#f1f5f9] transition-colors hover:border-[#9ac7e5]/50 hover:bg-[#233341]"
         >
-          <Monitor className="w-4 h-4" />
+          <Monitor className="h-4 w-4 text-[#9ac7e5]" />
           Continue offline
         </button>
       </div>

@@ -1705,7 +1705,7 @@ function applyZTerminalWatermark(
         </div>
       )}
       
-      {activeHistory && <div className="absolute right-2 top-2 z-20 max-w-[52%] truncate rounded-[5px] border border-white/[0.07] bg-[#0a0c14]/72 px-2 py-0.5 font-mono-num text-[9px] text-[#81879d] backdrop-blur-sm transition-colors hover:max-w-[calc(100%-16px)] hover:whitespace-normal hover:border-[#b5a2e8]/30 hover:bg-[#0e101b]/95 hover:text-[#dbd6ea]" aria-label="History provenance">{activeHistory.selectedProvider === "aggregated" ? `AGGREGATED (${activeHistory.effectiveProvider.replace(/^aggregated\((.*)\)$/, "$1")})` : `${activeHistory.selectedProvider} / ${activeHistory.effectiveProvider}`} · {activeHistory.nativeSymbol} · {activeHistory.contract.product} · {activeHistory.environment} · {activeHistory.dataStatus} · {activeHistory.cache} · retrieved {new Date(activeHistory.retrievedAt).toLocaleString()} · source {activeHistory.sourceTimestamp == null ? "unknown" : new Date(activeHistory.sourceTimestamp).toLocaleString()} · {activeHistory.integrity} · volume {activeHistory.volumeUnit} · missing {activeHistory.gapCount} · {activeHistory.hasOpenCandle ? "includes unfinished candle" : "closed candles"}</div>}
+      {activeHistory && <div className="absolute right-2 top-2 z-20 max-w-[52%] truncate rounded-[5px] border border-[#344b5f]/70 bg-[#10171d]/80 px-2 py-0.5 font-mono-num text-[9px] text-[#a6b7c7] backdrop-blur-sm transition-colors hover:max-w-[calc(100%-16px)] hover:whitespace-normal hover:border-[#9ac7e5]/40 hover:bg-[#18232d]/95 hover:text-[#f1f5f9]" aria-label="History provenance">{activeHistory.selectedProvider === "aggregated" ? `AGGREGATED (${activeHistory.effectiveProvider.replace(/^aggregated\((.*)\)$/, "$1")})` : `${activeHistory.selectedProvider} / ${activeHistory.effectiveProvider}`} · {activeHistory.nativeSymbol} · {activeHistory.contract.product} · {activeHistory.environment} · {activeHistory.dataStatus} · {activeHistory.cache} · retrieved {new Date(activeHistory.retrievedAt).toLocaleString()} · source {activeHistory.sourceTimestamp == null ? "unknown" : new Date(activeHistory.sourceTimestamp).toLocaleString()} · {activeHistory.integrity} · volume {activeHistory.volumeUnit} · missing {activeHistory.gapCount} · {activeHistory.hasOpenCandle ? "includes unfinished candle" : "closed candles"}</div>}
       {viewState === "loading" && (
         <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-background/55 text-[11px] text-muted-foreground uppercase tracking-wider backdrop-blur-sm" role="status">
           Loading historical candles…
@@ -1713,11 +1713,11 @@ function applyZTerminalWatermark(
       )}
       {viewState === "render_error" && !useSvgFallback && (
         <div className="absolute inset-0 z-30 grid place-items-center bg-background/90 p-6 backdrop-blur-sm" role="alert" data-testid="chart-render-error">
-          <div className="max-w-md space-y-3 rounded-lg border border-warn/40 bg-[#14111d] p-5 text-center shadow-2xl">
+          <div className="max-w-md space-y-3 rounded-lg border border-warn/40 bg-[#18232d] p-5 text-center shadow-2xl">
             <h3 className="text-sm font-semibold text-foreground">Chart renderer could not display loaded candles</h3>
             <p className="text-xs leading-relaxed text-muted-foreground">{renderError}</p>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              <button type="button" onClick={resetRenderer} className="rounded-md border border-[#b5a2e8]/45 bg-[#b5a2e8]/15 px-3 py-1.5 text-xs font-medium text-[#ede7fb] hover:bg-[#b5a2e8]/25">
+              <button type="button" onClick={resetRenderer} className="rounded-md border border-[#9ac7e5]/45 bg-[#538bb2]/22 px-3 py-1.5 text-xs font-medium text-[#f1f5f9] hover:bg-[#538bb2]/34">
                 Reset &amp; re-render chart
               </button>
               {availableBars.length > 0 && (
@@ -1740,7 +1740,7 @@ function applyZTerminalWatermark(
           </div>
         </div>
       )}
-      {!snapshot && !loading && bars.length > 0 && <div className="zt-history-load-pill absolute bottom-2 left-44 z-20 flex items-center gap-2 rounded-[5px] border border-white/[0.08] bg-[#0a0c14]/82 px-2.5 py-1 text-[10px] text-[#aca6be] backdrop-blur-sm transition-colors hover:border-[#b5a2e8]/32 hover:text-[#f0ecf9]">
+      {!snapshot && !loading && bars.length > 0 && <div className="zt-history-load-pill absolute bottom-2 left-44 z-20 flex items-center gap-2 rounded-[5px] border border-[#344b5f]/80 bg-[#10171d]/85 px-2.5 py-1 text-[10px] text-[#a6b7c7] backdrop-blur-sm transition-colors hover:border-[#9ac7e5]/45 hover:text-[#f1f5f9]">
         <button type="button" disabled={paging || historyEnd} onClick={() => loadOlderRef.current?.()}>{paging ? "Loading earlier history…" : "Load earlier history"}</button>
         {pageMessage && <span role="status">{pageMessage}</span>}
       </div>}

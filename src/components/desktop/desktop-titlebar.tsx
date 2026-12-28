@@ -201,7 +201,7 @@ export function DesktopTitlebar() {
     <>
       {!integrated && (
         <div
-          className="fixed inset-x-0 top-0 z-[9500] flex h-[28px] select-none items-center justify-between border-b border-white/[0.07] bg-[#090a0e] pl-2.5 text-[#cfc9dc]"
+          className="fixed inset-x-0 top-0 z-[9500] flex h-[28px] select-none items-center justify-between border-b border-[#344b5f]/65 bg-[#10171d] pl-2.5 text-[#c4d2de]"
           role="banner"
           aria-label="Window title bar"
         >
@@ -211,14 +211,14 @@ export function DesktopTitlebar() {
             className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 pr-2"
           >
             <img
-              src="/brand/app-icon.svg"
+              src="/brand/brandmark.svg"
               alt=""
-              width={14}
+              width={16}
               height={14}
               draggable={false}
-              className="h-3.5 w-3.5 shrink-0 rounded-[3px]"
+              className="h-3.5 w-4 shrink-0 object-contain"
             />
-            <span className="truncate text-[11px] font-medium leading-none tracking-[0.02em] text-[#cfc9dc]">
+            <span className="truncate text-[11px] font-medium leading-none tracking-[0.02em] text-[#c4d2de]">
               ZTerminal - Linux
             </span>
           </div>

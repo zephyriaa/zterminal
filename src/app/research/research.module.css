@@ -72,9 +72,11 @@
               background var(--public-fast) var(--public-ease);
 }
 
-.pipelineNode:hover {
-  border-color: rgba(192, 147, 245, 0.4);
-  background: var(--public-surface-card-hover);
+@media (hover: hover) and (pointer: fine) {
+  .pipelineNode:hover {
+    border-color: rgba(154, 199, 229, 0.42);
+    background: var(--public-surface-card-hover);
+  }
 }
 
 .pipelineNodeNum {
@@ -122,10 +124,12 @@
               transform var(--public-fast) var(--public-ease);
 }
 
-.stageCard:hover {
-  border-color: rgba(192, 147, 245, 0.45);
-  background: var(--public-surface-card-hover);
-  transform: translateY(-2px);
+@media (hover: hover) and (pointer: fine) {
+  .stageCard:hover {
+    border-color: rgba(154, 199, 229, 0.45);
+    background: var(--public-surface-card-hover);
+    transform: translateY(-2px);
+  }
 }
 
 .stageSidebar {
@@ -190,8 +194,8 @@
 
 .stageCallout {
   padding: 16px 20px;
-  border-left: 3px solid var(--public-lilac);
-  background: rgba(101, 39, 228, 0.08);
+  border-left: 3px solid var(--public-accent);
+  background: rgba(83, 139, 178, 0.1);
   border-radius: 0 var(--public-radius-xs) var(--public-radius-xs) 0;
   font-family: var(--public-font-mono), monospace;
   font-size: 12px;
@@ -265,8 +269,10 @@
   transition: border-color var(--public-fast) var(--public-ease);
 }
 
-.boundaryItem:hover {
-  border-color: rgba(192, 147, 245, 0.35);
+@media (hover: hover) and (pointer: fine) {
+  .boundaryItem:hover {
+    border-color: rgba(154, 199, 229, 0.38);
+  }
 }
 
 .boundaryTitle {

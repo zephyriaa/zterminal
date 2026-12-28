@@ -224,8 +224,8 @@
 .callout {
   margin: 28px 0;
   padding: 20px 24px;
-  border-left: 3px solid var(--public-silver);
-  background: rgba(255, 255, 255, 0.04);
+  border-left: 3px solid var(--public-accent);
+  background: rgba(83, 139, 178, 0.1);
   border-radius: 0 8px 8px 0;
   font-size: 14px;
   line-height: 1.65;
@@ -268,10 +268,12 @@
   transition: border-color 180ms ease, background 180ms ease, transform 180ms ease;
 }
 
-.guideCard:hover {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: var(--public-surface-card-hover);
-  transform: translateY(-2px);
+@media (hover: hover) and (pointer: fine) {
+  .guideCard:hover {
+    border-color: rgba(154, 199, 229, 0.42);
+    background: var(--public-surface-card-hover);
+    transform: translateY(-2px);
+  }
 }
 
 .guideHeader {
@@ -382,20 +384,22 @@
   font-family: var(--public-font-sans, Arial, sans-serif);
   font-size: 13.5px;
   font-weight: 500;
-  color: var(--public-ink, #f5f6fa);
+  color: var(--public-ink);
   text-decoration: none;
-  background: #191c22;
-  border: 1px solid var(--public-line, rgba(255, 255, 255, 0.12));
-  border-radius: var(--public-radius-sm, 6px);
-  transition: background var(--public-fast, 150ms) var(--public-ease, ease),
-              border-color var(--public-fast, 150ms) var(--public-ease, ease),
-              color var(--public-fast, 150ms) var(--public-ease, ease);
+  background: var(--public-surface-raised);
+  border: 1px solid var(--public-line);
+  border-radius: var(--public-radius-sm, 8px);
+  transition: background-color var(--public-fast, 180ms) var(--ease-out, ease),
+              border-color var(--public-fast, 180ms) var(--ease-out, ease),
+              color var(--public-fast, 180ms) var(--ease-out, ease);
 }
 
-.primaryButtonSmall:hover {
-  background: #232730;
-  border-color: var(--public-line-focus, rgba(255, 255, 255, 0.25));
-  color: #ffffff;
+@media (hover: hover) and (pointer: fine) {
+  .primaryButtonSmall:hover {
+    background: #2a3d4e;
+    border-color: rgba(154, 199, 229, 0.48);
+    color: var(--public-ink);
+  }
 }
 
 .textLink {
@@ -404,14 +408,16 @@
   font-size: 14px;
   color: var(--public-copy);
   text-decoration: none;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+  border-bottom: 1px solid rgba(154, 199, 229, 0.3);
   padding-bottom: 3px;
-  transition: color 150ms ease, border-color 150ms ease;
+  transition: color 150ms var(--ease-out), border-color 150ms var(--ease-out);
 }
 
-.textLink:hover {
-  color: white;
-  border-color: var(--public-lilac);
+@media (hover: hover) and (pointer: fine) {
+  .textLink:hover {
+    color: var(--public-accent);
+    border-color: var(--public-accent);
+  }
 }
 
 .linkRow {
@@ -469,8 +475,8 @@
 }
 
 .docTable td code {
-  color: var(--public-ink);
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--public-accent);
+  background: rgba(83, 139, 178, 0.14);
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 12.5px;

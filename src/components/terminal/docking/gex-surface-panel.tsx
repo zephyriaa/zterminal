@@ -108,7 +108,7 @@ export function GexSurfacePanel() {
             aria-selected={tab === item.id}
             onClick={() => setTab(item.id)}
             className={`px-2 py-1 rounded-[4px] text-[11px] font-medium transition-colors ${
-              tab === item.id ? "bg-[#b5a2e8]/20 text-[#e4dcff] border border-[#b5a2e8]/40" : "text-muted-foreground hover:text-foreground border border-transparent"
+              tab === item.id ? "bg-[#538bb2]/22 text-[#f1f5f9] border border-[#9ac7e5]/45" : "text-muted-foreground hover:text-foreground border border-transparent"
             }`}
           >
             {item.label}

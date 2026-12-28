@@ -554,7 +554,7 @@ export function PaperTradingPanel() {
                     <button
                       type="button"
                       onClick={() => void loadDatasetForReplay(ds)}
-                      className="flex items-center gap-1 rounded bg-[#7c3aed] px-2 py-1 text-[9.5px] font-medium text-white hover:bg-[#6d28d9]"
+                      className="flex items-center gap-1 rounded bg-[#9ac7e5] px-2 py-1 text-[9.5px] font-semibold text-[#142532] hover:bg-[#b4d7ee]"
                     >
                       <Play className="h-2.5 w-2.5" />
                       <span>Load Replay</span>

@@ -384,8 +384,8 @@ export function ChartToolbar(props: Props) {
                       className={cn(
                         "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center justify-between gap-2",
                         isSelected
-                          ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold"
-                          : "text-[#cfcadc]"
+                          ? "text-[#9ac7e5] bg-[#538bb2]/18 font-semibold"
+                          : "text-[#c4d2de]"
                       )}
                     >
                       <span>{prov.label}</span>
@@ -464,7 +464,7 @@ export function ChartToolbar(props: Props) {
                   }}
                   className={cn(
                     "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
-                    currentLayout === "1" ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold" : "text-[#cfcadc]"
+                    currentLayout === "1" ? "text-[#9ac7e5] bg-[#538bb2]/18 font-semibold" : "text-[#c4d2de]"
                   )}
                 >
                   <Maximize2 className="h-3 w-3" />
@@ -481,7 +481,7 @@ export function ChartToolbar(props: Props) {
                   }}
                   className={cn(
                     "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
-                    currentLayout === "2h" ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold" : "text-[#cfcadc]"
+                    currentLayout === "2h" ? "text-[#9ac7e5] bg-[#538bb2]/18 font-semibold" : "text-[#c4d2de]"
                   )}
                 >
                   <Columns2 className="h-3 w-3" />
@@ -498,7 +498,7 @@ export function ChartToolbar(props: Props) {
                   }}
                   className={cn(
                     "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
-                    currentLayout === "2v" ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold" : "text-[#cfcadc]"
+                    currentLayout === "2v" ? "text-[#9ac7e5] bg-[#538bb2]/18 font-semibold" : "text-[#c4d2de]"
                   )}
                 >
                   <Rows2 className="h-3 w-3" />
@@ -515,7 +515,7 @@ export function ChartToolbar(props: Props) {
                   }}
                   className={cn(
                     "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
-                    currentLayout === "3" ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold" : "text-[#cfcadc]"
+                    currentLayout === "3" ? "text-[#9ac7e5] bg-[#538bb2]/18 font-semibold" : "text-[#c4d2de]"
                   )}
                 >
                   <Grid2X2 className="h-3 w-3" />
@@ -532,7 +532,7 @@ export function ChartToolbar(props: Props) {
                   }}
                   className={cn(
                     "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
-                    currentLayout === "4" ? "text-[#d4c4fa] bg-[#b5a2e8]/14 font-semibold" : "text-[#cfcadc]"
+                    currentLayout === "4" ? "text-[#9ac7e5] bg-[#538bb2]/18 font-semibold" : "text-[#c4d2de]"
                   )}
                 >
                   <Grid2X2 className="h-3 w-3" />

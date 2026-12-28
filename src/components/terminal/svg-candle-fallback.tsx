@@ -79,12 +79,12 @@ export function SvgCandleFallback({
 
   return (
     <div className="relative flex h-full w-full flex-col" style={{ background: bgColor }} data-testid="svg-candle-fallback">
-      <div className="z-20 flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#14111d]/95 px-3 py-1.5 text-[11px] text-[#d5cee6]">
+      <div className="z-20 flex items-center justify-between gap-3 border-b border-[#344b5f]/75 bg-[#18232d]/95 px-3 py-1.5 text-[11px] text-[#c4d2de]">
         <span>SVG fallback renderer active ({visible.length.toLocaleString()} candles visible)</span>
         <button
           type="button"
           onClick={onRetryCanvas}
-          className="rounded border border-[#b5a2e8]/45 bg-[#b5a2e8]/15 px-2 py-0.5 text-[10px] font-medium text-[#ede7fb] hover:bg-[#b5a2e8]/25"
+          className="rounded border border-[#9ac7e5]/45 bg-[#538bb2]/22 px-2 py-0.5 text-[10px] font-medium text-[#f1f5f9] hover:bg-[#538bb2]/34"
         >
           Retry Canvas renderer
         </button>

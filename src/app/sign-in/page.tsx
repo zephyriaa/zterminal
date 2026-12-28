@@ -23,20 +23,20 @@ export default function SignInPage() {
 
   return (
     <div
-      className="flex min-h-dvh flex-col text-[#f0eff5]"
+      className="flex min-h-dvh flex-col text-[#f1f5f9]"
       style={{
         background:
-          "radial-gradient(ellipse 68% 46% at 50% -10%, rgba(139, 112, 218, 0.2), transparent 68%), #090a10",
+          "radial-gradient(ellipse 68% 46% at 50% -10%, rgba(83, 139, 178, 0.2), transparent 68%), #10171d",
       }}
     >
-      <header className="flex h-16 items-center justify-between border-b border-white/[0.07] px-6 sm:px-8">
-        <Link href="/workspaces" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#eee8f5] hover:text-white">
-          <Image src="/brand/app-icon.svg" width={24} height={24} alt="" unoptimized />
+      <header className="flex h-16 items-center justify-between border-b border-[#344b5f]/65 px-6 sm:px-8">
+        <Link href="/workspaces" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#f1f5f9] hover:text-[#9ac7e5]">
+          <Image src="/brand/brandmark.svg" width={22} height={19} alt="" unoptimized className="object-contain" />
           ZTerminal
         </Link>
-        <div className="flex items-center gap-5 text-xs text-[#b2abc4]">
-          <Link href="/docs" className="hover:text-white">Docs</Link>
-          <Link href="/workspaces" className="inline-flex items-center gap-1.5 hover:text-white">
+        <div className="flex items-center gap-5 text-xs text-[#a6b7c7]">
+          <Link href="/docs" className="hover:text-[#f1f5f9]">Docs</Link>
+          <Link href="/workspaces" className="inline-flex items-center gap-1.5 hover:text-[#f1f5f9]">
             <ArrowLeft className="h-3.5 w-3.5" />
             Workspaces
           </Link>

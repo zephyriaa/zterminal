@@ -125,23 +125,23 @@ export function SignInCard({
 
   return (
     <section
-      className="zt-signin-card w-full max-w-[440px] rounded-2xl border border-white/[0.09] bg-[#0e0f17]/95 p-7 text-[#f0eff5] shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+      className="zt-signin-card w-full max-w-[440px] rounded-2xl border border-[#344b5f] bg-[#18232d]/95 p-7 text-[#f1f5f9] shadow-[0_24px_80px_rgba(4,9,14,0.65)] backdrop-blur-xl"
       aria-labelledby="zt-signin-heading"
     >
       <div className="mb-6 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <Image src="/brand/app-icon.svg" width={30} height={30} alt="ZTerminal" unoptimized />
-          <span className="text-[15px] font-semibold tracking-tight text-[#f4f1fa]">ZTerminal</span>
+          <Image src="/brand/brandmark.svg" width={26} height={23} alt="ZTerminal" unoptimized className="object-contain" />
+          <span className="text-[15px] font-semibold tracking-tight text-[#f1f5f9]">ZTerminal</span>
         </div>
-        <span className="rounded-full border border-[#b5a2e8]/30 bg-[#b5a2e8]/10 px-2.5 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.1em] text-[#d4c4fa]">
+        <span className="rounded-full border border-[#9ac7e5]/30 bg-[#538bb2]/15 px-2.5 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.1em] text-[#9ac7e5]">
           {mode === "native" ? "Desktop link" : "Workspace sync"}
         </span>
       </div>
 
-      <h1 id="zt-signin-heading" className="text-[24px] font-semibold leading-tight tracking-[-0.02em] text-[#f5f2fc]">
+      <h1 id="zt-signin-heading" className="text-[24px] font-semibold leading-tight tracking-[-0.02em] text-[#f1f5f9]">
         {mode === "native" ? `Connect ${productName ?? "ZTerminal Desktop"}` : "Sign in to ZTerminal"}
       </h1>
-      <p className="mt-2 text-[13.5px] leading-relaxed text-[#a8a2b8]">
+      <p className="mt-2 text-[13.5px] leading-relaxed text-[#a6b7c7]">
         Sync named workspaces across devices. Your charts, Python backtests, and historical datasets always stay local on your computer.
       </p>
 
@@ -154,7 +154,7 @@ export function SignInCard({
 
       <div className="mt-6 space-y-2.5">
         {loadingConfig ? (
-          <div className="flex items-center justify-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.025] py-4 text-xs text-[#a8a2b8]">
+          <div className="flex items-center justify-center gap-2 rounded-lg border border-[#344b5f] bg-[#233341]/55 py-4 text-xs text-[#a6b7c7]">
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>Checking sign-in providers…</span>
           </div>
@@ -170,8 +170,8 @@ export function SignInCard({
                 onClick={() => void handleSignIn(provider.id)}
                 className={
                   isPrimary
-                    ? "flex w-full items-center justify-center gap-2.5 rounded-lg border border-white/80 bg-white px-4 py-2.5 text-[13px] font-semibold text-[#11131a] shadow-sm transition-[background-color,transform] duration-150 hover:bg-[#eceaf3] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b5a2e8] disabled:opacity-60"
-                    : "flex w-full items-center justify-center gap-2.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-4 py-2.5 text-[13px] font-medium text-[#f0eff5] transition-[background-color,border-color,transform] duration-150 hover:border-[#b5a2e8]/45 hover:bg-white/[0.08] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b5a2e8] disabled:opacity-60"
+                    ? "flex w-full items-center justify-center gap-2.5 rounded-lg border border-[#9ac7e5]/50 bg-[#9ac7e5] px-4 py-2.5 text-[13px] font-semibold text-[#142532] shadow-sm transition-[background-color,transform] duration-150 hover:bg-[#b4d7ee] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a4cfe8] disabled:opacity-60"
+                    : "flex w-full items-center justify-center gap-2.5 rounded-lg border border-[#344b5f] bg-[#233341]/70 px-4 py-2.5 text-[13px] font-medium text-[#f1f5f9] transition-[background-color,border-color,transform] duration-150 hover:border-[#9ac7e5]/50 hover:bg-[#233341] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a4cfe8] disabled:opacity-60"
                 }
               >
                 {activeProvider === provider.id ? (
@@ -184,32 +184,32 @@ export function SignInCard({
             );
           })
         ) : (
-          <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] p-4 text-[12px] leading-relaxed text-[#b2abc4]">
-            <p className="font-medium text-[#e9e3f5]">Cloud sign-in is not configured on this host.</p>
+          <div className="rounded-lg border border-[#344b5f] bg-[#233341]/45 p-4 text-[12px] leading-relaxed text-[#a6b7c7]">
+            <p className="font-medium text-[#f1f5f9]">Cloud sign-in is not configured on this host.</p>
             <p className="mt-1">Supported OAuth providers (Google, GitHub, Discord, GitLab) activate automatically once their client credentials, session secret, and PostgreSQL database are configured. Local charting and Python research work offline without an account.</p>
           </div>
         )}
         {enabledProviders.length > 0 && unconfiguredCount > 0 && (
-          <p className="pt-1 text-center text-[11px] text-[#857f96]">
+          <p className="pt-1 text-center text-[11px] text-[#a6b7c7]">
             {unconfiguredCount} additional OAuth {unconfiguredCount === 1 ? "provider is" : "providers are"} available when configured by the host.
           </p>
         )}
       </div>
 
-      <div className="mt-6 flex items-center gap-2 border-t border-white/[0.08] pt-4 text-[11px] text-[#9a94aa]">
+      <div className="mt-6 flex items-center gap-2 border-t border-[#344b5f]/65 pt-4 text-[11px] text-[#a6b7c7]">
         <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-pos" />
         <span>Research identity only · No broker or trading permissions · Revoke anytime</span>
       </div>
 
       <div className="mt-4">
         {mode === "native" ? (
-          <p className="text-center text-[12px] text-[#9a94aa]">
+          <p className="text-center text-[12px] text-[#a6b7c7]">
             You can close this tab and continue offline in the desktop app.
           </p>
         ) : (
           <Link
             href="/workspaces"
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-transparent px-4 py-2 text-[12.5px] font-medium text-[#d2c8e8] transition-[background-color,border-color] duration-150 hover:border-[#b5a2e8]/35 hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b5a2e8]"
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#344b5f] bg-transparent px-4 py-2 text-[12.5px] font-medium text-[#c4d2de] transition-[background-color,border-color,color] duration-150 hover:border-[#9ac7e5]/45 hover:bg-[#233341]/60 hover:text-[#f1f5f9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a4cfe8]"
           >
             Continue offline without signing in
             <ArrowRight className="h-3.5 w-3.5" />

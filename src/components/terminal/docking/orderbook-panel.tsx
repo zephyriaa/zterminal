@@ -159,7 +159,7 @@ export function OrderbookPanel() {
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new Event("zterminal:reconnect-feed"))}
-                className="rounded-md border border-white/[0.12] bg-white/[0.04] px-3 py-1 text-[11px] font-medium text-foreground hover:border-[#b5a2e8]/45 hover:bg-white/[0.08]"
+                className="rounded-md border border-[#344b5f] bg-[#233341]/70 px-3 py-1 text-[11px] font-medium text-foreground hover:border-[#9ac7e5]/50 hover:bg-[#233341]"
               >
                 Reconnect {venueLabel}
               </button>

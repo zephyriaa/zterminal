@@ -111,7 +111,7 @@ export function ResearchReport() {
         />
         {tab === "Overview" && <>
           <Metrics result={result} keys={["totalReturn", "netProfit", "maxDrawdown", "totalTrades", "winRate", "profitFactor", "exposure", "openTrades"]} />
-          <SeriesPlot label="Account equity and passive price benchmark" series={[{ values: visibleEquity.map(p => p.equity), color: "#b79be8", name: "Equity" }, { values: visibleEquity.map(p => p.benchmark), color: "#70798d", name: "Benchmark (captured cost model)" }]} />
+          <SeriesPlot label="Account equity and passive price benchmark" series={[{ values: visibleEquity.map(p => p.equity), color: "#9ac7e5", name: "Equity" }, { values: visibleEquity.map(p => p.benchmark), color: "#788c9e", name: "Benchmark (captured cost model)" }]} />
           <ul className="zt-report-observations">{result.observations.map(p => <li key={p}>{p}</li>)}</ul>
           {(result.config.autoValidation || healthAnalysis) && <StrategyHealth result={result} busy={busy} />}
           <details>
@@ -120,7 +120,7 @@ export function ResearchReport() {
             <Provenance result={result} />
           </details>
         </>}
-        {tab === "Performance" && <><Metrics result={result} keys={["totalReturn", "cagr", "sharpe", "sortino", "profitFactor", "expectancy", "averageWinner", "averageLoser", "consecutiveWins", "consecutiveLosses"]} /><SeriesPlot label="Equity" series={[{ values: visibleEquity.map(p => p.equity), color: "#b79be8", name: "Quote-currency equity" }]} /><Histogram label="Closed-trade P&L distribution" values={result.trades.filter(p => p.status === "closed").map(p => p.pnl)} />{result.dataset.to - result.dataset.from >= 28 * 86400000 && <div className="zt-monthly">{result.monthly.map(p => <span key={p.period}>{p.period}<b>{p.return == null ? "Unavailable" : percent(p.return)}</b></span>)}</div>}</>}
+        {tab === "Performance" && <><Metrics result={result} keys={["totalReturn", "cagr", "sharpe", "sortino", "profitFactor", "expectancy", "averageWinner", "averageLoser", "consecutiveWins", "consecutiveLosses"]} /><SeriesPlot label="Equity" series={[{ values: visibleEquity.map(p => p.equity), color: "#9ac7e5", name: "Quote-currency equity" }]} /><Histogram label="Closed-trade P&L distribution" values={result.trades.filter(p => p.status === "closed").map(p => p.pnl)} />{result.dataset.to - result.dataset.from >= 28 * 86400000 && <div className="zt-monthly">{result.monthly.map(p => <span key={p.period}>{p.period}<b>{p.return == null ? "Unavailable" : percent(p.return)}</b></span>)}</div>}</>}
         {tab === "Trades" && <TradeList trades={result.trades} result={result} />}
         {tab === "Risk" && <><Metrics result={result} keys={["maxDrawdown", "exposure", "volatility", "downsideVolatility", "sharpe", "sortino", "calmar", "openTrades"]} /><SeriesPlot label="Drawdown from peak equity" series={[{ values: visibleEquity.map(p => -p.drawdown * 100), color: "#c48491", name: "Drawdown (%)" }]} /><div className="zt-drawdown-list">{result.drawdowns.slice(0, 100).map((p, i) => <p key={i}>{date(p.start)} → {p.recovery ? date(p.recovery) : "Unrecovered"}<b>{percent(p.depth)}</b><span>{number(p.durationMs / 86400000)} days</span></p>)}</div><p className="text-xs text-muted-foreground">Price-based, unlevered simulation. Funding, liquidation, margin and market impact are not modeled.</p></>}
         {tab === "Monte Carlo" && (

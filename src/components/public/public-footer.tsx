@@ -9,16 +9,14 @@ export function PublicFooter() {
       <div className={styles.footerInner}>
         <div className={styles.footerBrandRow}>
           <div className={styles.brand}>
-            <span className={styles.brandMarkFrame}>
-              <Image
-                src="/brand/app-icon.svg"
-                alt="ZTerminal brand mark"
-                width={56}
-                height={56}
-                unoptimized
-                className={styles.brandMarkImage}
-              />
-            </span>
+            <Image
+              src="/brand/brandmark.svg"
+              alt="ZTerminal brand mark"
+              width={22}
+              height={19}
+              unoptimized
+              className={styles.brandMarkImage}
+            />
             <span className={styles.brandName}>ZTerminal</span>
           </div>
           <div className={styles.footerStatusIndicator}>

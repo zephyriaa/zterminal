@@ -88,7 +88,7 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
       >
         <div className="contents" inert={readOnly}>
         <button type="button" className="zt-reference-mark" onClick={() => dock.focusPanel("chart")} aria-label="Focus chart workspace" title="Chart workspace">
-          <Image src="/brand/app-icon.svg" alt="" width={24} height={24} priority unoptimized />
+          <Image src="/brand/brandmark.svg" alt="" width={22} height={19} priority unoptimized className="object-contain" />
         </button>
         <MobileResearchMenu />
         <span className="zt-header-separator" aria-hidden="true" />
@@ -101,7 +101,7 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
           <button type="button" className="zt-header-icon relative" onClick={() => dock.openPanel("objects")} aria-label="Open drawing objects and alerts" title="Objects & Alerts">
             <Bell />
             {armedAlertsCount > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-[#7c3aed] px-0.5 font-mono-num text-[8px] font-bold leading-none text-white">
+              <span className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-[#538bb2] px-0.5 font-mono-num text-[8px] font-bold leading-none text-[#f1f5f9]">
                 {armedAlertsCount > 9 ? "9+" : armedAlertsCount}
               </span>
             )}

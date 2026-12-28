@@ -136,7 +136,7 @@ export function WorkspaceDashboard() {
       onMouseDown={handleDesktopHeaderMouseDown}
       data-tauri-drag-region={integratedDesktop ? "" : undefined}
     >
-      <Link href="/" className={styles.brand}><Image src="/brand/app-icon.svg" width={26} height={26} alt="" unoptimized />{integratedDesktop ? "ZTerminal - Linux" : "ZTerminal"}</Link>
+      <Link href="/" className={styles.brand}><Image src="/brand/brandmark.svg" width={24} height={21} alt="" unoptimized className="object-contain" />{integratedDesktop ? "ZTerminal - Linux" : "ZTerminal"}</Link>
       <div className={styles.dragSpacer} data-tauri-drag-region={integratedDesktop ? "" : undefined} aria-hidden="true" />
       <div className={styles.headerRight}><Link href="/research/example">Example report</Link><Link href="/docs">Help</Link><WorkspaceAccount /></div>
       <DesktopWindowControls className="ml-1 border-l border-white/[0.08]" />

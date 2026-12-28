@@ -12,6 +12,7 @@ export type TerminalAppearance = {
 };
 
 export const APPEARANCE_PRESETS: Record<string, Omit<TerminalAppearance, "preset">> = {
+  "Slate & Steel Blue": { material: "blue", appBackground: "#10171d", panelBackground: "#18232d", chartBackground: "#10171d", accent: "#9ac7e5", upColor: "#34d399", downColor: "#fb7185", gridOpacity: 7, density: "compact" },
   Violet: { material: "violet", appBackground: "#090a10", panelBackground: "#14111d", chartBackground: "#0b0a10", accent: "#b5a2e8", upColor: "#34d399", downColor: "#fb7185", gridOpacity: 7, density: "compact" },
   // Keep the original key and exact colors so existing saved choices stay intact.
   Graphite: { material: "blue", appBackground: "#07090d", panelBackground: "#10141b", chartBackground: "#080b10", accent: "#7dd3fc", upColor: "#34d399", downColor: "#fb7185", gridOpacity: 7, density: "compact" },
@@ -19,7 +20,7 @@ export const APPEARANCE_PRESETS: Record<string, Omit<TerminalAppearance, "preset
   Sandstone: { material: "blue", appBackground: "#171512", panelBackground: "#24201a", chartBackground: "#15130f", accent: "#f0b35b", upColor: "#70d6a3", downColor: "#ee8f83", gridOpacity: 8, density: "comfortable" },
 };
 
-export const DEFAULT_APPEARANCE: TerminalAppearance = { preset: "Violet", ...APPEARANCE_PRESETS.Violet };
+export const DEFAULT_APPEARANCE: TerminalAppearance = { preset: "Slate & Steel Blue", ...APPEARANCE_PRESETS["Slate & Steel Blue"] };
 
 export function normalizeTerminalAppearance(value: unknown): TerminalAppearance {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ...DEFAULT_APPEARANCE };

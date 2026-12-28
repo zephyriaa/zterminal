@@ -422,14 +422,14 @@ export function ObjectsAlertsPanel() {
               </label>
               <button
                 type="submit"
-                className="flex items-center gap-1 rounded bg-[#7c3aed] px-3 py-1 text-[11px] font-medium text-white hover:bg-[#6d28d9]"
+                className="flex items-center gap-1 rounded bg-[#9ac7e5] px-3 py-1 text-[11px] font-semibold text-[#142532] hover:bg-[#b4d7ee]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Add Alert</span>
               </button>
             </div>
             {statusMsg && (
-              <p role="status" className="col-span-2 text-[10px] text-[#c4b5fd]">
+              <p role="status" className="col-span-2 text-[10px] text-[#9ac7e5]">
                 {statusMsg}
               </p>
             )}

@@ -18,7 +18,7 @@ export function NativeSignIn({
       className="flex min-h-dvh items-center justify-center px-5 py-12"
       style={{
         background:
-          "radial-gradient(ellipse 68% 46% at 50% -10%, rgba(139, 112, 218, 0.2), transparent 68%), #090a10",
+          "radial-gradient(ellipse 68% 46% at 50% -10%, rgba(83, 139, 178, 0.2), transparent 68%), #10171d",
       }}
     >
       <SignInCard

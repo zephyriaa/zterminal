@@ -40,3 +40,14 @@ test("public header renders only the official ZTerminal logo with an accessible 
   assert.doesNotMatch(header, /<span>ZTerminal<\/span>/);
   assert.doesNotMatch(header, /<span>ZTERMINAL<\/span>/);
 });
+
+test("UI components use the transparent brandmark.svg and never embed opaque app-icon.svg", () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : /\.tsx$/.test(entry.name) ? [full] : [];
+    });
+  const tsxFiles = [...walk(join(root, "src/app")), ...walk(join(root, "src/components"))];
+  const offenders = tsxFiles.filter((file) => readFileSync(file, "utf8").includes("/brand/app-icon.svg"));
+  assert.deepEqual(offenders, []);
+});

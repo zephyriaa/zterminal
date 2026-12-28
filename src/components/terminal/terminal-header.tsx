@@ -35,20 +35,20 @@ export function TerminalHeader() {
       <div className="flex items-center gap-2">
         <div className="flex items-center gap-2 pr-2 border-r hairline">
           <Image
-            src="/brand/app-icon.svg"
+            src="/brand/brandmark.svg"
             alt="ZTerminal"
-            width={22}
-            height={22}
+            width={21}
+            height={18}
             priority
             unoptimized
-            className="rounded shrink-0"
+            className="shrink-0 object-contain"
           />
           <div className="hidden md:flex flex-col">
             <div className="flex items-center gap-1.5">
               <span className="font-mono text-xs font-bold tracking-wider text-foreground leading-none">
                 ZTERMINAL
               </span>
-              <span className="px-1 py-[1px] text-[7.5px] font-mono font-bold tracking-wider text-accent border border-accent/40 rounded bg-accent/10 leading-none shadow-[0_0_8px_rgba(168,85,247,0.25)]">
+              <span className="px-1 py-[1px] text-[7.5px] font-mono font-bold tracking-wider text-[#9ac7e5] border border-[#9ac7e5]/40 rounded bg-[#538bb2]/15 leading-none shadow-[0_0_8px_rgba(83,139,178,0.28)]">
                 BETA
               </span>
             </div>
