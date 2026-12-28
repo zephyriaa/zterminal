@@ -3,7 +3,7 @@ use crate::calendar::{fetch_local_calendar, EconomicCalendarResponse};
 use crate::helper::{HelperPairingInfo, HelperStatus, HelperSupervisor};
 use crate::market_stream::{ensure_rustls_provider, MarketStreamManager};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
@@ -12,7 +12,25 @@ use zt_workstation_local::{
     ChartBar, Import, MirroredWorkspaceInput, MirroredWorkspaceRow, Store, Summary, Workspace,
 };
 
-pub struct LocalState(pub Mutex<Result<Store, String>>);
+#[derive(Clone)]
+pub struct LocalState(pub Arc<Mutex<Result<Store, String>>>);
+
+pub(crate) async fn run_store_blocking<T, F>(
+    local_state: LocalState,
+    action: F,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut Store) -> Result<T, String> + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let mut guard = local_state.0.lock().map_err(|e| e.to_string())?;
+        let store = guard.as_mut().map_err(|e| e.clone())?;
+        action(store)
+    })
+    .await
+    .map_err(|e| format!("Local storage task failed: {e}"))?
+}
 
 pub struct SyncRegistry {
     pub item_status: HashMap<String, (SyncStatus, String)>,
@@ -105,16 +123,17 @@ fn ensure_local_window(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-fn with_store<T>(
+async fn with_store<T, F>(
     window: WebviewWindow,
     state: State<'_, LocalState>,
-    action: impl FnOnce(&mut Store) -> Result<T, String>,
-) -> Result<T, String> {
+    action: F,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut Store) -> Result<T, String> + Send + 'static,
+{
     ensure_local_window(&window)?;
-    // ponytail: one connection for a single-user window; move work off-thread if measured latency warrants it.
-    let mut state = state.0.lock().map_err(|e| e.to_string())?;
-    let store = state.as_mut().map_err(|e| e.clone())?;
-    action(store)
+    run_store_blocking(state.inner().clone(), action).await
 }
 
 fn local_window(label: &str, url: &tauri::Url, development: bool) -> bool {
@@ -159,42 +178,42 @@ fn sanitize_export_filename(filename: &str) -> String {
 }
 
 #[tauri::command]
-pub fn list_workspaces(
+pub async fn list_workspaces(
     window: WebviewWindow,
     state: State<'_, LocalState>,
 ) -> Result<Vec<Summary>, String> {
-    with_store(window, state, |s| s.list())
+    with_store(window, state, |s| s.list()).await
 }
 
 #[tauri::command]
-pub fn restore_workspace(
+pub async fn restore_workspace(
     window: WebviewWindow,
     state: State<'_, LocalState>,
 ) -> Result<Option<Workspace>, String> {
-    with_store(window, state, |s| s.restore())
+    with_store(window, state, |s| s.restore()).await
 }
 
 #[tauri::command]
-pub fn open_workspace(
+pub async fn open_workspace(
     window: WebviewWindow,
     state: State<'_, LocalState>,
     id: String,
 ) -> Result<Workspace, String> {
-    with_store(window, state, |s| s.select(&id))
+    with_store(window, state, move |s| s.select(&id)).await
 }
 
 #[tauri::command]
-pub fn create_workspace(
+pub async fn create_workspace(
     window: WebviewWindow,
     state: State<'_, LocalState>,
     id: String,
     name: String,
 ) -> Result<Workspace, String> {
-    with_store(window, state, |s| s.create(id, name))
+    with_store(window, state, move |s| s.create(id, name)).await
 }
 
 #[tauri::command]
-pub fn save_workspace(
+pub async fn save_workspace(
     window: WebviewWindow,
     state: State<'_, LocalState>,
     id: String,
@@ -203,29 +222,29 @@ pub fn save_workspace(
     from: Option<i64>,
     to: Option<i64>,
 ) -> Result<Workspace, String> {
-    with_store(window, state, |s| s.save(&id, revision, name, from, to))
+    with_store(window, state, move |s| s.save(&id, revision, name, from, to)).await
 }
 
 #[tauri::command]
-pub fn import_history(
+pub async fn import_history(
     window: WebviewWindow,
     state: State<'_, LocalState>,
     id: String,
     revision: u64,
     input: Import,
 ) -> Result<Workspace, String> {
-    with_store(window, state, |s| s.import(&id, revision, input))
+    with_store(window, state, move |s| s.import(&id, revision, input)).await
 }
 
 #[tauri::command]
-pub fn load_scene(
+pub async fn load_scene(
     window: WebviewWindow,
     state: State<'_, LocalState>,
     id: String,
     first: usize,
     count: usize,
 ) -> Result<Vec<ChartBar>, String> {
-    with_store(window, state, |s| s.scene(&id, first, count))
+    with_store(window, state, move |s| s.scene(&id, first, count)).await
 }
 
 #[tauri::command]
@@ -436,38 +455,35 @@ pub async fn save_binary_export_file(
 }
 
 #[tauri::command]
-pub fn fetch_dashboard_data(
+pub async fn fetch_dashboard_data(
     window: WebviewWindow,
     state: State<'_, LocalState>,
     sync_state: State<'_, Mutex<SyncRegistry>>,
 ) -> Result<DashboardData, String> {
     ensure_local_window(&window)?;
+    let summaries = run_store_blocking(state.inner().clone(), |s| s.list())
+        .await
+        .unwrap_or_default();
+
     let mut sync_guard = sync_state.lock().map_err(|e| e.to_string())?;
     let mut workspaces = Vec::new();
-
-    if let Ok(mut store_guard) = state.0.lock() {
-        if let Ok(store) = store_guard.as_mut() {
-            if let Ok(summaries) = store.list() {
-                for summary in summaries {
-                    let (status, updated_at) = sync_guard
-                        .item_status
-                        .entry(summary.id.clone())
-                        .or_insert_with(|| {
-                            let ts = summary
-                                .updated_at_ms
-                                .map(|ms| format_timestamp_iso(ms / 1000, (ms % 1000) as u32))
-                                .unwrap_or_else(now_iso);
-                            (SyncStatus::Local, ts)
-                        });
-                    workspaces.push(WorkspaceEntity {
-                        id: summary.id,
-                        name: summary.name,
-                        sync_status: *status,
-                        updated_at: updated_at.clone(),
-                    });
-                }
-            }
-        }
+    for summary in summaries {
+        let (status, updated_at) = sync_guard
+            .item_status
+            .entry(summary.id.clone())
+            .or_insert_with(|| {
+                let ts = summary
+                    .updated_at_ms
+                    .map(|ms| format_timestamp_iso(ms / 1000, (ms % 1000) as u32))
+                    .unwrap_or_else(now_iso);
+                (SyncStatus::Local, ts)
+            });
+        workspaces.push(WorkspaceEntity {
+            id: summary.id,
+            name: summary.name,
+            sync_status: *status,
+            updated_at: updated_at.clone(),
+        });
     }
 
     if workspaces.is_empty() {
@@ -555,29 +571,29 @@ pub async fn get_helper_pairing_code(
 }
 
 #[tauri::command]
-pub fn mirror_workspace_snapshot(
+pub async fn mirror_workspace_snapshot(
     window: WebviewWindow,
     state: State<'_, LocalState>,
     record: MirroredWorkspaceInput,
 ) -> Result<String, String> {
-    with_store(window, state, |s| s.mirror_workspace_snapshot(record))
+    with_store(window, state, move |s| s.mirror_workspace_snapshot(record)).await
 }
 
 #[tauri::command]
-pub fn list_mirrored_workspaces(
+pub async fn list_mirrored_workspaces(
     window: WebviewWindow,
     state: State<'_, LocalState>,
 ) -> Result<Vec<MirroredWorkspaceRow>, String> {
-    with_store(window, state, |s| s.list_mirrored_workspaces())
+    with_store(window, state, |s| s.list_mirrored_workspaces()).await
 }
 
 #[tauri::command]
-pub fn delete_mirrored_workspace(
+pub async fn delete_mirrored_workspace(
     window: WebviewWindow,
     state: State<'_, LocalState>,
     id: String,
 ) -> Result<bool, String> {
-    with_store(window, state, |s| s.delete_mirrored_workspace(&id))
+    with_store(window, state, move |s| s.delete_mirrored_workspace(&id)).await
 }
 
 fn validate_deribit_currency(currency: &str) -> Result<&'static str, String> {
@@ -590,13 +606,7 @@ fn validate_deribit_currency(currency: &str) -> Result<&'static str, String> {
     }
 }
 
-#[tauri::command]
-pub async fn fetch_deribit_gex(
-    window: WebviewWindow,
-    currency: String,
-) -> Result<serde_json::Value, String> {
-    ensure_local_window(&window)?;
-    let normalized = validate_deribit_currency(&currency)?;
+async fn fetch_deribit_book_summary_json(normalized: &str) -> Result<serde_json::Value, String> {
     ensure_rustls_provider();
 
     let url = format!(
@@ -634,14 +644,129 @@ pub async fn fetch_deribit_gex(
 }
 
 #[tauri::command]
+pub async fn fetch_deribit_gex(
+    window: WebviewWindow,
+    currency: String,
+) -> Result<serde_json::Value, String> {
+    ensure_local_window(&window)?;
+    let normalized = validate_deribit_currency(&currency)?;
+    fetch_deribit_book_summary_json(normalized).await
+}
+
+pub(crate) fn compute_deribit_gex_from_inputs(
+    normalized: &str,
+    spot: f64,
+    list: Vec<crate::gex::OptionContractInput>,
+    max_dte_days: Option<f64>,
+    conv: crate::gex::DealerConvention,
+    now_ms: u64,
+) -> Result<crate::gex::DeribitGexProfile, String> {
+    if !spot.is_finite() || spot <= 0.0 {
+        return Err("Spot price must be finite and > 0".into());
+    }
+    crate::gex::validate_option_contracts(&list)?;
+    if let Some(days) = max_dte_days {
+        if !days.is_finite() || days <= 0.0 {
+            return Err("maxDteDays must be finite and > 0".into());
+        }
+        let filtered: Vec<crate::gex::OptionContractInput> = list
+            .into_iter()
+            .filter(|c| c.time_to_expiry_years > 0.0 && c.time_to_expiry_years * 365.25 <= days)
+            .collect();
+        crate::gex::compute_gex_profile(normalized, spot, &filtered, conv, now_ms)
+    } else {
+        crate::gex::compute_gex_profile(normalized, spot, &list, conv, now_ms)
+    }
+}
+
+#[tauri::command]
+pub async fn compute_deribit_gex_profile(
+    window: WebviewWindow,
+    currency: String,
+    spot_price: Option<f64>,
+    contracts: Option<Vec<crate::gex::OptionContractInput>>,
+    max_dte_days: Option<f64>,
+    convention: Option<crate::gex::DealerConvention>,
+) -> Result<crate::gex::DeribitGexProfile, String> {
+    ensure_local_window(&window)?;
+    let normalized = validate_deribit_currency(&currency)?;
+    let conv = convention.unwrap_or_default();
+    let now_ms = crate::gex::current_epoch_ms_u64();
+
+    match (spot_price, contracts) {
+        (Some(spot), Some(list)) => {
+            compute_deribit_gex_from_inputs(normalized, spot, list, max_dte_days, conv, now_ms)
+        }
+        (None, None) => {
+            let json = fetch_deribit_book_summary_json(normalized).await?;
+            let (spot, parsed) = crate::gex::parse_deribit_book_summary(&json, now_ms, max_dte_days)?;
+            crate::gex::compute_gex_profile(normalized, spot, &parsed, conv, now_ms)
+        }
+        _ => Err("Both spotPrice and contracts must be provided together, or both omitted".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn fetch_and_compute_deribit_gex(
+    window: WebviewWindow,
+    currency: String,
+    max_dte_days: Option<f64>,
+    convention: Option<crate::gex::DealerConvention>,
+) -> Result<crate::gex::DeribitGexProfile, String> {
+    ensure_local_window(&window)?;
+    let normalized = validate_deribit_currency(&currency)?;
+    let conv = convention.unwrap_or_default();
+    let json = fetch_deribit_book_summary_json(normalized).await?;
+    let now_ms = crate::gex::current_epoch_ms_u64();
+    let (spot, parsed) = crate::gex::parse_deribit_book_summary(&json, now_ms, max_dte_days)?;
+    crate::gex::compute_gex_profile(normalized, spot, &parsed, conv, now_ms)
+}
+
+#[tauri::command]
+pub fn compute_indicators(
+    window: WebviewWindow,
+    bars: Vec<zt_core::indicators::OhlcvBar>,
+    specs: Vec<zt_core::indicators::IndicatorSpec>,
+) -> Result<zt_core::indicators::ComputeIndicatorsResponse, String> {
+    ensure_local_window(&window)?;
+    zt_core::indicators::compute_indicators(&bars, &specs)
+}
+
+#[tauri::command]
+pub fn compute_volume_profile(
+    window: WebviewWindow,
+    bars: Vec<zt_core::indicators::OhlcvBar>,
+    bins: Option<usize>,
+    value_area_pct: Option<f64>,
+    tick_size: Option<f64>,
+) -> Result<zt_core::volume_profile::VolumeProfileResponse, String> {
+    ensure_local_window(&window)?;
+    zt_core::volume_profile::compute_volume_profile(&bars, bins, value_area_pct, tick_size)
+}
+
+#[tauri::command]
+pub fn compute_order_flow(
+    window: WebviewWindow,
+    trades: Vec<zt_core::order_flow::OrderFlowTradeInput>,
+    bucket_ms: Option<i64>,
+    big_trade_usd_threshold: Option<f64>,
+) -> Result<zt_core::order_flow::OrderFlowResponse, String> {
+    ensure_local_window(&window)?;
+    zt_core::order_flow::compute_order_flow(&trades, bucket_ms, big_trade_usd_threshold)
+}
+
+#[tauri::command]
 pub fn stop_market_stream(
+    app: tauri::AppHandle,
     window: WebviewWindow,
     manager: State<'_, MarketStreamManager>,
+    venue: Option<String>,
     provider: Option<String>,
     symbol: Option<String>,
 ) -> Result<usize, String> {
     ensure_local_window(&window)?;
-    manager.stop_stream(provider.as_deref(), symbol.as_deref())
+    let selected = venue.or(provider);
+    manager.stop_stream_with_app(Some(&app), selected.as_deref(), symbol.as_deref())
 }
 
 #[tauri::command]
@@ -705,24 +830,31 @@ pub fn stream_market_data(
     window: WebviewWindow,
     manager: State<'_, MarketStreamManager>,
     symbol: String,
-    provider: String,
+    venue: Option<String>,
+    provider: Option<String>,
+    interval: Option<String>,
+    decode_in_rust: Option<bool>,
     on_event: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<(), String> {
     ensure_local_window(&window)?;
 
+    let selected_venue = venue
+        .or(provider)
+        .ok_or_else(|| "Venue/provider identifier cannot be empty".to_string())?;
+
     if symbol.trim().is_empty() {
         return Err("Market symbol cannot be empty".into());
     }
-    if provider.trim().is_empty() {
+    if selected_venue.trim().is_empty() {
         return Err("Provider identifier cannot be empty".into());
     }
 
-    let normalized_provider = provider.to_lowercase();
+    let normalized_provider = selected_venue.trim().to_lowercase();
     let supported_providers = ["binance", "gateio", "gate", "bybit", "okx", "coinbase"];
     if !supported_providers.contains(&normalized_provider.as_str()) {
         return Err(format!(
             "Unsupported provider '{}'. Supported: {}",
-            provider,
+            selected_venue,
             supported_providers.join(", ")
         ));
     }
@@ -731,8 +863,17 @@ pub fn stream_market_data(
     }
 
     let normalized_symbol = symbol.to_uppercase();
+    let interval_str = interval.as_deref().unwrap_or("1m");
+    let decode = decode_in_rust.unwrap_or(true);
     let channel = on_event.map(|id| id.channel_on(AsRef::<tauri::Webview<_>>::as_ref(&window).clone()));
-    manager.start_stream(app, &normalized_provider, &normalized_symbol, channel)
+    manager.start_stream(
+        app,
+        &normalized_provider,
+        &normalized_symbol,
+        interval_str,
+        decode,
+        channel,
+    )
 }
 
 #[cfg(test)]
@@ -857,5 +998,102 @@ mod tests {
         assert_eq!(validate_deribit_currency(" ETH ").unwrap(), "ETH");
         assert!(validate_deribit_currency("SOL").is_err());
         assert!(validate_deribit_currency("BTC&evil=1").is_err());
+    }
+
+    #[tokio::test]
+    async fn runs_store_operations_via_spawn_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let state = LocalState(Arc::new(Mutex::new(Ok(store))));
+
+        let caller_thread = std::thread::current().id();
+        let (worker_thread, created) = run_store_blocking(state.clone(), move |s| {
+            let tid = std::thread::current().id();
+            let ws = s.create("ws-d4-1".into(), "Off-thread Desk".into())?;
+            Ok((tid, ws))
+        })
+        .await
+        .unwrap();
+        assert_ne!(worker_thread, caller_thread);
+        assert_eq!(created.document.name, "Off-thread Desk");
+
+        let list = run_store_blocking(state.clone(), |s| s.list()).await.unwrap();
+        assert_eq!(list.len(), 1);
+
+        let mirrored_hash = run_store_blocking(state.clone(), move |s| {
+            s.mirror_workspace_snapshot(MirroredWorkspaceInput {
+                id: "mirror-d4-1".into(),
+                owner_id: Some("local-owner".into()),
+                updated_at_ms: 1_700_000_000_000,
+                last_opened_at_ms: 1_700_000_000_000,
+                dirty: false,
+                cloud_revision: None,
+                payload: serde_json::json!({ "name": "Mirrored Desk" }).to_string(),
+            })
+        })
+        .await
+        .unwrap();
+        assert_eq!(mirrored_hash.len(), 64);
+        let mirrored_rows =
+            run_store_blocking(state.clone(), |s| s.list_mirrored_workspaces())
+                .await
+                .unwrap();
+        assert_eq!(mirrored_rows.len(), 1);
+        assert_eq!(mirrored_rows[0].id, "mirror-d4-1");
+        assert!(
+            run_store_blocking(state.clone(), |s| s.delete_mirrored_workspace("mirror-d4-1"))
+                .await
+                .unwrap()
+        );
+
+        let err_state = LocalState(Arc::new(Mutex::new(Err("db open failed".into()))));
+        let err = run_store_blocking(err_state, |s| s.list()).await.unwrap_err();
+        assert_eq!(err, "db open failed");
+    }
+
+    #[test]
+    fn validates_all_gex_contracts_before_max_dte_filtering() {
+        let contracts = vec![
+            crate::gex::OptionContractInput {
+                strike: 60_000.0,
+                option_type: crate::gex::OptionType::Call,
+                open_interest: 100.0,
+                mark_iv: 0.5,
+                time_to_expiry_years: 0.1,
+            },
+            crate::gex::OptionContractInput {
+                strike: f64::NAN,
+                option_type: crate::gex::OptionType::Put,
+                open_interest: 100.0,
+                mark_iv: 0.5,
+                time_to_expiry_years: 2.0, // > max_dte_days (30.0)
+            },
+        ];
+        assert!(compute_deribit_gex_from_inputs(
+            "BTC",
+            60_000.0,
+            contracts,
+            Some(30.0),
+            crate::gex::DealerConvention::LongCallsShortPuts,
+            1_700_000_000_000,
+        )
+        .is_err());
+
+        let nan_dte = vec![crate::gex::OptionContractInput {
+            strike: 60_000.0,
+            option_type: crate::gex::OptionType::Call,
+            open_interest: 100.0,
+            mark_iv: 0.5,
+            time_to_expiry_years: f64::NAN,
+        }];
+        assert!(compute_deribit_gex_from_inputs(
+            "BTC",
+            60_000.0,
+            nan_dte,
+            Some(30.0),
+            crate::gex::DealerConvention::LongCallsShortPuts,
+            1_700_000_000_000,
+        )
+        .is_err());
     }
 }

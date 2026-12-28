@@ -9,8 +9,12 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 zt-protocol = { path = "../zt-protocol" }
 zt-storage = { path = "../zt-storage" }
+
+[dev-dependencies]
+serde_json = "1"
 
 [lib]
 path = "src/lib.rs"

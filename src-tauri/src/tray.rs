@@ -1,3 +1,4 @@
+use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
@@ -7,6 +8,28 @@ use tauri::{
 pub const MENU_SHOW_FOCUS: &str = "show_focus";
 pub const MENU_MARKET_STATUS: &str = "market_status";
 pub const MENU_QUIT: &str = "quit";
+
+pub struct TrayStatusState<R: Runtime = tauri::Wry>(Mutex<Option<MenuItem<R>>>);
+
+pub fn format_market_status(active: usize, connected: usize, degraded: usize) -> String {
+    if active == 0 {
+        "Market Feeds: Idle (0 active)".to_string()
+    } else if degraded > 0 {
+        format!("Market Feeds: {connected} live, {degraded} degraded ({active} active)")
+    } else {
+        format!("Market Feeds: {connected} live ({active} active)")
+    }
+}
+
+pub fn update_market_status<R: Runtime>(app: &AppHandle<R>, text: &str) {
+    if let Some(state) = app.try_state::<TrayStatusState<R>>() {
+        if let Ok(guard) = state.0.lock() {
+            if let Some(item) = guard.as_ref() {
+                let _ = item.set_text(text);
+            }
+        }
+    }
+}
 
 fn focus_or_recreate_primary_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
@@ -51,7 +74,7 @@ pub fn create_tray<R: Runtime>(app: &AppHandle<R>) -> Result<TrayIcon<R>, Box<dy
     let status_item = MenuItem::with_id(
         app,
         MENU_MARKET_STATUS,
-        "Market Feeds Status",
+        format_market_status(0, 0, 0),
         false,
         None::<&str>,
     )?;
@@ -65,6 +88,7 @@ pub fn create_tray<R: Runtime>(app: &AppHandle<R>) -> Result<TrayIcon<R>, Box<dy
     )?;
 
     let menu = Menu::with_items(app, &[&show_item, &status_item, &separator, &quit_item])?;
+    app.manage(TrayStatusState(Mutex::new(Some(status_item))));
 
     let icon = if let Some(default_icon) = app.default_window_icon() {
         Some(default_icon.clone())
@@ -125,5 +149,15 @@ mod tests {
         assert_eq!(MENU_SHOW_FOCUS, "show_focus");
         assert_eq!(MENU_MARKET_STATUS, "market_status");
         assert_eq!(MENU_QUIT, "quit");
+    }
+
+    #[test]
+    fn formats_market_status_for_idle_live_and_degraded() {
+        assert_eq!(format_market_status(0, 0, 0), "Market Feeds: Idle (0 active)");
+        assert_eq!(format_market_status(2, 2, 0), "Market Feeds: 2 live (2 active)");
+        assert_eq!(
+            format_market_status(3, 2, 1),
+            "Market Feeds: 2 live, 1 degraded (3 active)"
+        );
     }
 }

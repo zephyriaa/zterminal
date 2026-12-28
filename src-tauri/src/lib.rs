@@ -1,6 +1,9 @@
+#![forbid(unsafe_code)]
+
 mod auth;
 mod calendar;
 mod commands;
+mod gex;
 mod helper;
 mod market_stream;
 mod tray;
@@ -19,7 +22,7 @@ pub fn run() {
                 .map_err(|e| e.to_string())
                 .and_then(zt_workstation_local::Store::open);
             // Storage failures remain visible in the shell instead of causing a startup panic.
-            app.manage(commands::LocalState(Mutex::new(store)));
+            app.manage(commands::LocalState(std::sync::Arc::new(Mutex::new(store))));
             app.manage(Mutex::new(commands::SyncRegistry::default()));
             app.manage(helper::HelperSupervisor::default());
             app.manage(market_stream::MarketStreamManager::default());
@@ -57,6 +60,11 @@ pub fn run() {
             commands::list_mirrored_workspaces,
             commands::delete_mirrored_workspace,
             commands::fetch_deribit_gex,
+            commands::compute_deribit_gex_profile,
+            commands::fetch_and_compute_deribit_gex,
+            commands::compute_indicators,
+            commands::compute_volume_profile,
+            commands::compute_order_flow,
             commands::stop_market_stream,
             commands::start_native_sign_in,
             commands::get_native_session,

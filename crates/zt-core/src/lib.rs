@@ -1,8 +1,14 @@
+#![forbid(unsafe_code)]
+
 //! Bounded, deterministic local data-engine primitives for ZTerminal desktop.
 //!
 //! The crate intentionally contains no network or GUI code. It validates a
 //! normalized stream, reports sequence faults, and aggregates only observed
 //! events into bars. Missing intervals are never synthesized.
+
+pub mod indicators;
+pub mod order_flow;
+pub mod volume_profile;
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};

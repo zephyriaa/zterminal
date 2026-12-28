@@ -6190,6 +6190,7 @@ dependencies = [
 name = "zt-core"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "zt-protocol",
  "zt-storage",
 ]
@@ -6250,6 +6251,8 @@ dependencies = [
  "tokio-tungstenite",
  "url",
  "zt-adapters",
+ "zt-core",
+ "zt-protocol",
  "zt-workstation-local",
 ]
 
