@@ -62,32 +62,10 @@ The offline sample workspace works immediately. When you run custom Python backt
 
 ---
 
-## Maintainer Publication Checklist (Manual Steps)
+## Published Release Links
 
-1. **Publish the GitHub pre-release** (requires authenticated `gh`):
-   ```bash
-   sha256sum src-tauri/target/release/bundle/deb/ZTerminal_0.2.1_amd64.deb \
-     > src-tauri/target/release/bundle/deb/ZTerminal_0.2.1_amd64.deb.sha256
-
-   gh release create desktop-v0.2.1 \
-     src-tauri/target/release/bundle/deb/ZTerminal_0.2.1_amd64.deb \
-     src-tauri/target/release/bundle/deb/ZTerminal_0.2.1_amd64.deb.sha256 \
-     --repo zephyriaa/zterminal \
-     --title "ZTerminal Linux Desktop Preview 0.2.1" \
-     --notes-file docs/releases/desktop-v0.2.1.md \
-     --prerelease
-   ```
-
-2. **Verify the public URL bytes match SHA-256:**
-   ```bash
-   curl -fsSL https://github.com/zephyriaa/zterminal/releases/download/desktop-v0.2.1/ZTerminal_0.2.1_amd64.deb \
-     | sha256sum
-   # Must equal: 902b52d1cf4351f168d903a4eec23940a2fd2bc7b101d0a03d74d5f27e309712
-   ```
-
-3. **Enable the live `/download` CTA in `wrangler.jsonc` (`vars`) before deploying Cloudflare:**
-   ```jsonc
-   "ZTERMINAL_LINUX_RELEASE_PUBLISH_ENABLED": "true",
-   "ZTERMINAL_LINUX_RELEASE_ALLOWED_HOSTS": "github.com",
-   "ZTERMINAL_LINUX_RELEASE_MANIFEST_JSON": "{\"schema_version\":1,\"state\":\"published\",\"platform\":\"linux\",\"architecture\":\"amd64\",\"channel\":\"preview\",\"format\":\"deb\",\"version\":\"0.2.1\",\"filename\":\"ZTerminal_0.2.1_amd64.deb\",\"package_url\":\"https://github.com/zephyriaa/zterminal/releases/download/desktop-v0.2.1/ZTerminal_0.2.1_amd64.deb\",\"checksum_url\":\"https://github.com/zephyriaa/zterminal/releases/download/desktop-v0.2.1/ZTerminal_0.2.1_amd64.deb.sha256\",\"release_notes_url\":\"https://github.com/zephyriaa/zterminal/releases/tag/desktop-v0.2.1\",\"sha256\":\"902b52d1cf4351f168d903a4eec23940a2fd2bc7b101d0a03d74d5f27e309712\",\"size_bytes\":21858234,\"published_at\":\"2026-12-28T19:00:00.000Z\",\"signed\":false,\"tested_systems\":[\"Cutefish 1.0 (Debian 13 trixie · amd64 · Linux 6.12.122 · WebKitGTK 2.54.5 · Wayland/X11)\"],\"known_issues\":[\"Unsigned preview package: verify SHA-256 before installing.\",\"Virtual displays may require ZTERMINAL_SOFTWARE_RENDER=1 zterminal-desktop or the SVG fallback renderer.\"]}"
-   ```
+- **GitHub Release (pre-release):** https://github.com/zephyriaa/zterminal/releases/tag/desktop-v0.2.1
+- **Debian package (`.deb`, `amd64`, `21,858,234` bytes):** https://github.com/zephyriaa/zterminal/releases/download/desktop-v0.2.1/ZTerminal_0.2.1_amd64.deb
+- **SHA-256 checksum file:** https://github.com/zephyriaa/zterminal/releases/download/desktop-v0.2.1/ZTerminal_0.2.1_amd64.deb.sha256
+- **Published timestamp:** `2026-12-28T19:41:45Z` (tagged commit `e9d9f2fa3db985bdcefb63e7f8108728989bbbc0`)
+- **Verified SHA-256:** `902b52d1cf4351f168d903a4eec23940a2fd2bc7b101d0a03d74d5f27e309712`
