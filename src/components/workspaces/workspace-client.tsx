@@ -119,7 +119,7 @@ export function WorkspaceClient({ id }: { id: string }) {
     {error && <div className="ws-banner" role="alert">{error}</div>}{info && <div className="ws-banner" role="status">{info}</div>}
     <span className="sr-only" role="status">{save.local}{save.cloud && ` · ${save.cloud}`}</span>
     <div className="ws-canvas" aria-readonly={!editing}><WorkspaceSessionContext.Provider value={runtime.dock}><FloatingWorkstationShell managed name={record.snapshot.name} readOnly={!editing} workspaceControls={
-      <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="ws-workspace-trigger" aria-label="Workspace menu" title={record.snapshot.name}><FolderOpen size={15} /><span>{record.snapshot.name}</span><ChevronDown size={12} /></button></DropdownMenuTrigger>
+      <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="ws-workspace-trigger" aria-label="Workspace menu" title={`${record.snapshot.name} · ${save.local}`}><FolderOpen size={15} /><span>{record.snapshot.name}</span><span className={`ws-save-dot ${save.conflict ? "is-error" : save.pending ? "is-pending" : "is-saved"}`} aria-hidden="true" /><ChevronDown size={12} /></button></DropdownMenuTrigger>
         <DropdownMenuContent className="ws-workspace-menu" align="start" collisionPadding={8}>
           <DropdownMenuLabel><strong>{record.snapshot.name}</strong><span className="ws-save-status">{save.local}{save.cloud && ` · ${save.cloud}`}</span></DropdownMenuLabel>
           <DropdownMenuSeparator />

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { requireProductionAuthRuntime, resolveAuthRuntime } from "../src/lib/auth-runtime";
+import { oauthIdentityVerified } from "../src/lib/auth-policy";
 import { INSTITUTIONAL_AVATAR_PRESETS } from "../src/components/terminal/account-panel";
 import { randomUUID } from "node:crypto";
 import { useWorkspace } from "../src/stores/workspace";
@@ -72,16 +73,53 @@ test("Google identity is exposed only when the full production boundary is confi
   assert.ok(invalidOrigin.missing.includes("NEXTAUTH_URL (public HTTPS origin)"));
 });
 
-test("the current deployment never fabricates a Google or shared analyst identity", () => {
+test("the current deployment never fabricates an OAuth or shared analyst identity", () => {
   assert.equal(authOptions.session?.strategy, "database", "Sign-out must revoke a server-side session");
   assert.ok(Array.isArray(authOptions.providers));
-  const nonGoogle = authOptions.providers.filter((p) => p.id !== "google");
-  assert.equal(nonGoogle.length, 0, "No credentials/shared-development provider may be present");
+  const unsupported = authOptions.providers.filter((p) => !["google", "github", "discord", "gitlab"].includes(p.id));
+  assert.equal(unsupported.length, 0, "No credentials/shared-development provider may be present");
   if (googleSignInConfigured) {
     assert.equal(authOptions.providers.filter((p) => p.id === "google").length, 1);
   } else {
-    assert.equal(authOptions.providers.length, 0, "An incomplete deployment must advertise no sign-in provider");
+    assert.equal(authOptions.providers.filter((p) => p.id === "google").length, 0, "An unconfigured deployment must advertise no Google provider");
   }
+});
+
+test("multi-provider OAuth runtime and fail-closed verification accept Google, GitHub, Discord, and GitLab", () => {
+  const githubOnly = resolveAuthRuntime({
+    NODE_ENV: "production",
+    NEXTAUTH_SECRET: "test-only-secret-with-at-least-32-characters",
+    GITHUB_CLIENT_ID: "gh-id",
+    GITHUB_CLIENT_SECRET: "gh-secret",
+    NEXTAUTH_URL: "https://zterminal.example",
+    DATABASE_URL: "postgresql://user:password@localhost:5432/zterminal",
+  });
+  assert.equal(githubOnly.authConfigured, true);
+  assert.deepEqual(githubOnly.configuredProviders, ["github"]);
+
+  const multi = resolveAuthRuntime({
+    NODE_ENV: "production",
+    NEXTAUTH_SECRET: "test-only-secret-with-at-least-32-characters",
+    GOOGLE_CLIENT_ID: "g-id",
+    GOOGLE_CLIENT_SECRET: "g-secret",
+    GITHUB_CLIENT_ID: "gh-id",
+    GITHUB_CLIENT_SECRET: "gh-secret",
+    DISCORD_CLIENT_ID: "d-id",
+    DISCORD_CLIENT_SECRET: "d-secret",
+    GITLAB_CLIENT_ID: "gl-id",
+    GITLAB_CLIENT_SECRET: "gl-secret",
+    NEXTAUTH_URL: "https://zterminal.example",
+    DATABASE_URL: "postgresql://user:password@localhost:5432/zterminal",
+  });
+  assert.equal(multi.authConfigured, true);
+  assert.deepEqual(multi.configuredProviders, ["google", "github", "discord", "gitlab"]);
+
+  assert.equal(oauthIdentityVerified({ provider: "github", providerAccountId: "42" }, { id: 42, email: "dev@example.test" }), true);
+  assert.equal(oauthIdentityVerified({ provider: "github", providerAccountId: "42" }, { id: 99, email: "dev@example.test" }), false);
+  assert.equal(oauthIdentityVerified({ provider: "discord", providerAccountId: "100" }, { id: "100", email: "d@example.test", verified: true }), true);
+  assert.equal(oauthIdentityVerified({ provider: "discord", providerAccountId: "100" }, { id: "100", email: "d@example.test", verified: false }), false);
+  assert.equal(oauthIdentityVerified({ provider: "gitlab", providerAccountId: "7" }, { id: 7, email: "gl@example.test" }), true);
+  assert.equal(oauthIdentityVerified({ provider: "credentials", providerAccountId: "1" }, { id: "1", email: "c@example.test" }), false);
 });
 
 test("unconfigured auth endpoints return a controlled session and provider response", async () => {

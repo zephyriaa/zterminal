@@ -10,9 +10,12 @@ import { ensureLocalHelper, getHelperPairingCode, IS_DESKTOP_EXPORT, isTauriRunt
 import { supportsCurrentResearch } from "@/lib/local-research/compatibility";
 import { intervalMs, validateConfig, validateResearchDataset } from "@/lib/local-research/dataset";
 import { publicResearchInstrument, publicResearchHistory, researchRangeIssue } from "@/lib/local-research/market-data";
+import { getSampleHealthAnalysis, getSampleResearchResult, SAMPLE_RESULT_ID } from "@/lib/workspaces/sample-workspace";
 
 import { useStudies } from "./studies";
 import { createPythonStudy } from "@/lib/indicator-library";
+
+const isDesktopEnvironment = () => IS_DESKTOP_EXPORT || isTauriRuntime();
 
 const initial: ScriptRecord = { id: "welcome-example", name: "Moving-average crossover", kind: "strategy", source: EXAMPLES[0].source, savedSource: "", updatedAt: 0, revision: 0 };
 type Connection = "unchecked" | "checking" | "connected" | "unpaired" | "invalid_code" | "unavailable" | "permission_denied" | "incompatible";
@@ -65,7 +68,7 @@ export function resolveHelperConnectError(startupError: string | null, cause: un
 }
 
 export const useResearch = create<State>()(persist((set, get) => ({
-  holdoutUsage: [], saveStatus: "Browser autosave active", helperFeatures: [], analyses: [],
+  holdoutUsage: [], saveStatus: isDesktopEnvironment() ? "Local autosave active" : "Browser autosave active", helperFeatures: [], analyses: [],
   researchAnalyze: async (kind, options = {}, selectionId) => {
     const result = get().result;
     if (!result || !finished(get().job)) return;
@@ -208,14 +211,15 @@ export const useResearch = create<State>()(persist((set, get) => ({
   },
   save: async (name, copy = false) => {
     const snapshot = structuredClone(get().drafts[get().activeId]);
-    set({ saveStatus: "Saving in browser…" });
+    const desktop = isDesktopEnvironment();
+    set({ saveStatus: desktop ? "Saving locally…" : "Saving in browser…" });
     try {
       const id = copy ? crypto.randomUUID() : snapshot.id;
       set(s => ({ activeId: s.activeId === snapshot.id ? id : s.activeId, drafts: { ...s.drafts, [id]: { ...snapshot, id, revision: copy ? 0 : snapshot.revision, name: name?.trim() || snapshot.name, updatedAt: Date.now() } } }));
       await flushDraftWrites();
       set(s => ({ drafts: { ...s.drafts, [id]: { ...s.drafts[id], localSavedSource: snapshot.source } } }));
       await flushDraftWrites();
-      set({ saveStatus: "Saved in this browser", error: "" });
+      set({ saveStatus: desktop ? "Saved locally" : "Saved in this browser", error: "" });
       if (get().connection !== "connected") return;
       const payload = { ...snapshot, id: copy || snapshot.revision === 0 ? undefined : snapshot.id, name: name?.trim() || snapshot.name };
       const saved = snapshot.kind === "indicator" ? await helper.saveArtifact({ ...payload, kind: "indicator", description: snapshot.description ?? "" }) : await helper.saveScript(payload);
@@ -227,7 +231,7 @@ export const useResearch = create<State>()(persist((set, get) => ({
         if (!copy && snapshot.id !== saved.id) delete drafts[snapshot.id];
         drafts[saved.id] = next;
         if (copy) delete drafts[id];
-        return { drafts, activeId: [snapshot.id, id].includes(s.activeId) ? saved.id : s.activeId, error: "", saveStatus: "Saved in browser and Helper" };
+        return { drafts, activeId: [snapshot.id, id].includes(s.activeId) ? saved.id : s.activeId, error: "", saveStatus: desktop ? "Saved locally & in engine" : "Saved in browser and Helper" };
       });
     } catch (error) { set({ saveStatus: "Save needs attention", error: (error as Error).message }); }
   },
@@ -342,6 +346,12 @@ export const useResearch = create<State>()(persist((set, get) => ({
   },
   openResult: async id => {
     const selection = ++resultGeneration;
+    if (id === SAMPLE_RESULT_ID) {
+      const sample = getSampleResearchResult();
+      set({ result: sample, analyses: [getSampleHealthAnalysis()], holdoutUsage: [], chartResult: sample, selectedTrade: null, error: "" });
+      window.dispatchEvent(new Event("zterminal:open-backtester"));
+      return;
+    }
     try {
       const result = await helper.result(id);
       if (selection !== resultGeneration) return;

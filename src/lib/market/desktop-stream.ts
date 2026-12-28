@@ -16,6 +16,7 @@ import {
   type StreamListener,
   type StreamState,
 } from "./public-stream";
+import { depthStateForTransport } from "./feed-state";
 import type { DepthEvent, DepthLevel, DerivativesEvent, FeedHealth, LiquidationEvent, QuoteEvent, TradeEvent } from "./types";
 
 const EXCHANGE_BY_VENUE: Record<MarketStreamVenue, "BINANCE" | "GATEIO" | "BYBIT" | "OKX" | "HYPERLIQUID"> = {
@@ -37,6 +38,8 @@ export class DesktopMarketDataProvider {
   private symbolEpochs = new Map<string, number>();
   private pendingInstrumentFetches = new Set<string>();
   private lastBookTimestamps = new Map<string, number>();
+  private transportState: "connecting" | "connected" | "reconnecting" | "degraded" | "disconnected" = "connecting";
+  private transportReason?: string;
   private epoch = 0;
   private static tradeSequences = new Map<string, number>();
   private static depthSequences = new Map<string, number>();
@@ -105,25 +108,26 @@ export class DesktopMarketDataProvider {
     const old = this.feedHealth.get(normalized) ?? this.feedHealth.get(symbol);
     const lastTrade = old?.streams?.trades.lastMessageAt;
     const lastDepth = old?.lastDepthAt;
-    const trades = lastTrade && now - lastTrade <= 15_000 && lastTrade <= now ? "LIVE" : lastTrade ? "STALE" : "SYNCING";
-    const depth = old?.depthReady && lastDepth && now - lastDepth <= 15_000 && lastDepth <= now
+    const trades = lastTrade && now - lastTrade <= 15_000 && lastTrade <= now ? "LIVE" : lastTrade ? "STALE" : this.transportState === "degraded" ? "UNAVAILABLE" : this.transportState === "disconnected" ? "DISCONNECTED" : "SYNCING";
+    const depth = old?.depthReady && lastDepth && now - lastDepth <= 15_000 && lastDepth <= now && this.transportState === "connected"
       ? "LIVE"
-      : old?.depthReady
+      : old?.depthReady && this.transportState === "connected"
         ? "STALE"
-        : old?.streams?.depth.state ?? "SYNCING";
+        : depthStateForTransport(this.transportState, old?.streams?.depth.state);
+    const reason = old?.reason ?? this.transportReason;
     return {
       provider: this.provider,
       symbol: normalized,
-      state: trades === "LIVE" && depth === "LIVE" ? "LIVE" : trades === "STALE" || depth === "STALE" ? "STALE" : "DEGRADED",
+      state: trades === "LIVE" && depth === "LIVE" ? "LIVE" : trades === "STALE" || depth === "STALE" ? "STALE" : this.transportState === "disconnected" ? "DISCONNECTED" : "DEGRADED",
       updatedAt: now,
       lastMessageAt: lastTrade,
       lastDepthAt: lastDepth,
       depthReady: depth === "LIVE",
       sequence: old?.sequence,
-      reason: old?.reason,
+      reason,
       streams: {
         trades: { state: trades, lastMessageAt: lastTrade },
-        depth: { state: depth, lastMessageAt: lastDepth, reason: old?.reason },
+        depth: { state: depth, lastMessageAt: lastDepth, reason },
       },
     };
   }
@@ -431,6 +435,41 @@ export class DesktopMarketDataProvider {
   }
 
   private announce(state: string, dataStatus: StreamState["dataStatus"], reason?: string): void {
+    if (state === "connected" || state === "connecting" || state === "reconnecting" || state === "degraded" || state === "disconnected") {
+      this.transportState = state;
+      this.transportReason = reason;
+    }
+    if (state === "degraded" || state === "disconnected" || state === "reconnecting") {
+      for (const [symbol, listeners] of this.listeners.entries()) {
+        const previous = this.feedHealth.get(symbol);
+        const depthState = depthStateForTransport(state, previous?.streams?.depth.state);
+        const tradeState = state === "degraded" ? "UNAVAILABLE" : state === "disconnected" ? "DISCONNECTED" : "RESYNCING";
+        const now = Date.now();
+        const next: FeedHealth = {
+          provider: this.provider,
+          symbol,
+          state: state === "disconnected" ? "DISCONNECTED" : "DEGRADED",
+          updatedAt: now,
+          lastMessageAt: previous?.lastMessageAt,
+          lastDepthAt: previous?.lastDepthAt,
+          depthReady: false,
+          sequence: previous?.sequence,
+          reason,
+          streams: {
+            trades: { state: tradeState, lastMessageAt: previous?.lastMessageAt },
+            depth: { state: depthState, lastMessageAt: previous?.lastDepthAt, reason },
+          },
+        };
+        this.feedHealth.set(symbol, next);
+        for (const listener of listeners) {
+          try {
+            listener(next);
+          } catch (err) {
+            console.error("Desktop stream health listener error:", err);
+          }
+        }
+      }
+    }
     const snapshot = this.createState(state, dataStatus, reason);
     for (const listener of this.stateListeners) {
       try {

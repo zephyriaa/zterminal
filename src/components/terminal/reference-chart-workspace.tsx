@@ -14,6 +14,8 @@ import { useWorkspace } from "@/stores/workspace";
 import { useShallow } from "zustand/react/shallow";
 import { useResearch } from "@/stores/research";
 import { intervalMs } from "@/lib/local-research/dataset";
+import { isSampleResultId } from "@/lib/workspaces/sample-workspace";
+import { describeFeedState } from "@/lib/market/feed-state";
 import type { TradeMarker } from "./terminal-chart";
 import { formatSymbol, pricePrecision } from "@/lib/market/contracts";
 import { useMarketStream } from "@/hooks/use-market-stream";
@@ -58,10 +60,12 @@ export function ReferenceChartWorkspace() {
   const pythonEvaluations = useResearch(s => s.indicatorResults);
   const chartSymbol = archivedChart?.dataset.symbol ?? symbol;
   const chartTimeframe = archivedChart?.dataset.timeframe ?? timeframe;
-  const selected = archivedChart?.trades.find(t => t.id === selectedTrade);
+  const selectedIndex = archivedChart ? archivedChart.trades.findIndex(t => t.id === selectedTrade) : -1;
+  const selected = selectedIndex >= 0 ? archivedChart!.trades[selectedIndex] : undefined;
+  const fmtMarkerPrice = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
   const markers = useMemo<TradeMarker[]>(() => selected ? [
-    { t: selected.entryTime, side: selected.side === "long" ? "buy" : "sell", price: selected.entryPrice, qty: selected.quantity, label: "Entry" },
-    ...(selected.exitTime == null ? [] : [{ t: selected.exitTime, side: selected.side === "long" ? "sell" as const : "buy" as const, price: selected.exitPrice, qty: selected.quantity, label: "Exit" }]),
+    { t: selected.entryTime, side: selected.side === "long" ? "buy" : "sell", price: selected.entryPrice, qty: selected.quantity, label: `Entry ${fmtMarkerPrice(selected.entryPrice)}` },
+    ...(selected.exitTime == null ? [] : [{ t: selected.exitTime, side: selected.side === "long" ? "sell" as const : "buy" as const, price: selected.exitPrice, qty: selected.quantity, label: `Exit ${fmtMarkerPrice(selected.exitPrice)}` }]),
   ] : [], [selected]);
   const focusRange = useMemo(() => selected && archivedChart ? {
     from: Math.max(archivedChart.dataset.from, selected.entryTime - 10 * intervalMs(chartTimeframe)),
@@ -187,17 +191,32 @@ export function ReferenceChartWorkspace() {
       window.removeEventListener("zterminal:enable-replay", enableReplay);
     };
   }, []);
+  const chartFeedState = describeFeedState({
+    state: health?.state,
+    dataStatus,
+    hasHistoricalBars: Boolean(archivedChart || latestBar),
+    isArchived: Boolean(archivedChart),
+    reason: reason ?? health?.reason,
+  });
+  const stepArchivedTrade = (delta: number) => {
+    if (!archivedChart?.trades.length) return;
+    const base = selectedIndex >= 0 ? selectedIndex : 0;
+    const next = (base + delta + archivedChart.trades.length) % archivedChart.trades.length;
+    useResearch.setState({ selectedTrade: archivedChart.trades[next].id });
+  };
+
   return (
         <div className="zt-chart-content" data-testid="primary-chart">
           <ChartToolbar
             symbol={formatSymbol(chartSymbol)}
-            productLabel={archivedChart ? "ARCHIVED" : chartContract.product.toUpperCase()}
+            productLabel={archivedChart ? (isSampleResultId(archivedChart.id) ? "SAMPLE ARCHIVE" : "ARCHIVED") : chartContract.product.toUpperCase()}
             timeframe={chartTimeframe as Timeframe}
             archived={Boolean(archivedChart)}
-            price={formatPrice(identityReady ? livePrice : null, contract.tickSize)}
-            providerLabel={aggregated && !archivedChart && chartProvider !== "mock" ? "AGGREGATED (4 VENUES)" : chartProvider.toUpperCase()}
-            dataStatus={dataStatus}
-            statusReason={reason ?? health?.reason}
+            hideToolbarReturnLive={Boolean(archivedChart)}
+            price={formatPrice(identityReady ? (archivedChart ? latestBar?.c : livePrice) : null, contract.tickSize)}
+            providerLabel={archivedChart ? `${archivedChart.dataset.provider.toUpperCase()} ARCHIVE` : aggregated && chartProvider !== "mock" ? "AGGREGATED (4 VENUES)" : chartProvider.toUpperCase()}
+            dataStatus={archivedChart ? "ARCHIVED" : chartFeedState.code}
+            statusReason={reason ?? health?.reason ?? chartFeedState.historicalNote ?? undefined}
             chartType={chartType}
             indicatorsOpen={indicatorsOpen}
             layout={multiChartLayout}
@@ -249,6 +268,35 @@ export function ReferenceChartWorkspace() {
               }
             }}
           />
+          {archivedChart && (
+            <div className="zt-archived-banner" role="region" aria-label="Archived run inspection" data-testid="archived-run-banner">
+              <div className="zt-archived-banner-meta">
+                <span className="zt-report-badge">{isSampleResultId(archivedChart.id) ? "SAMPLE DATA" : "ARCHIVED RUN"}</span>
+                <b>{archivedChart.name}</b>
+                <span>{archivedChart.dataset.provider.toUpperCase()} · {archivedChart.dataset.symbol} · {archivedChart.dataset.timeframe} · Immutable dataset</span>
+                {selected && (
+                  <span className="zt-archived-trade-detail">
+                    Trade {selectedIndex + 1}/{archivedChart.trades.length}: {selected.side.toUpperCase()} · Entry {new Date(selected.entryTime).toISOString().slice(0, 16).replace("T", " ")} @ {fmtMarkerPrice(selected.entryPrice)}
+                    {selected.exitTime != null
+                      ? ` → Exit ${new Date(selected.exitTime).toISOString().slice(0, 16).replace("T", " ")} @ ${fmtMarkerPrice(selected.exitPrice)}`
+                      : ` → Open (mark ${fmtMarkerPrice(selected.exitPrice)})`}
+                    {" · "}P&amp;L {selected.pnl >= 0 ? "+" : ""}{selected.pnl.toFixed(2)} ({(selected.return * 100).toFixed(2)}%)
+                  </span>
+                )}
+              </div>
+              <div className="zt-archived-banner-actions">
+                {archivedChart.trades.length > 0 && (
+                  <>
+                    <button type="button" onClick={() => stepArchivedTrade(-1)} aria-label="Previous archived trade">← Prev</button>
+                    <button type="button" onClick={() => stepArchivedTrade(1)} aria-label="Next archived trade">Next →</button>
+                  </>
+                )}
+                <button type="button" className="is-primary" onClick={() => useResearch.setState({ chartResult: null, selectedTrade: null })}>
+                  Return to live chart →
+                </button>
+              </div>
+            </div>
+          )}
           {!identityReady && <p role="status">Instrument metadata is unverified. Provider history must confirm the market before prices or saved drawings are used. Existing documents remain saved.</p>}
           {archivedChart && !Number.isFinite(chartContract.tickSize) && <p role="status">Archived tick size was not captured. Current live precision is not substituted.</p>}
           {olderDocument && <p role="status">Saved drawings under an older instrument identity remain stored separately. Verify their original market before reusing them.</p>}
@@ -297,7 +345,7 @@ export function ReferenceChartWorkspace() {
             archivedContract={archivedChart ? chartContract : undefined}
             overlays={chartDocument.overlays}
           />
-          {!archivedChart && <FeedInspector transport={transport} provider={provider} effectiveProvider={effectiveProvider} gatewayProvider={gatewayProvider} dataStatus={dataStatus} health={health} reason={reason} />}
+          {!archivedChart && <FeedInspector transport={transport} provider={provider} effectiveProvider={effectiveProvider} gatewayProvider={gatewayProvider} dataStatus={dataStatus} health={health} reason={reason} hasHistoricalBars={Boolean(latestBar)} />}
         </div>
   );
 }

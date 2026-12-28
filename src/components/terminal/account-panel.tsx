@@ -4,6 +4,8 @@ import { useCloudSyncStatus } from "@/stores/cloud-sync-status";
 import { useEffect, useRef, useState } from "react";
 import { signIn, signOut, useSession } from "next-auth/react";
 import { authErrorMessage } from "@/lib/auth-policy";
+import type { OAuthProviderId } from "@/lib/auth-runtime";
+import { ProviderIcon, type AuthProviderDescriptor } from "@/components/auth/sign-in-card";
 import { useAuthHealth } from "@/components/auth/session-provider";
 import {
   Camera,
@@ -73,8 +75,10 @@ export function AccountPanel({
   const health = useAuthHealth();
   const syncStatus = useCloudSyncStatus(state => state.status);
   const [signingIn, setSigningIn] = useState(false);
+  const [signingInProvider, setSigningInProvider] = useState<OAuthProviderId | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [googleSignInAvailable, setGoogleSignInAvailable] = useState<boolean | null>(null);
+  const [configuredProviders, setConfiguredProviders] = useState<AuthProviderDescriptor[]>([]);
   const [authError, setAuthError] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const urlParams = new URLSearchParams(window.location.search);
@@ -123,32 +127,47 @@ export function AccountPanel({
   useEffect(() => {
     if (isTauriRuntime()) {
       setGoogleSignInAvailable(true);
+      setConfiguredProviders([{ id: "google", name: "Google", configured: true }]);
       return;
     }
     let active = true;
     void fetch("/api/auth/config", { cache: "no-store" })
       .then(async (response) => ({ response, body: await response.json().catch(() => null) }))
       .then(({ response, body }) => {
-        if (active) setGoogleSignInAvailable(Boolean(response.ok && body?.enabled));
+        if (!active) return;
+        const enabled = Boolean(response.ok && body?.enabled);
+        setGoogleSignInAvailable(enabled);
+        if (response.ok && Array.isArray(body?.providers)) {
+          setConfiguredProviders((body.providers as AuthProviderDescriptor[]).filter(p => p.configured));
+        } else if (enabled && body?.provider) {
+          setConfiguredProviders([{ id: body.provider as OAuthProviderId, name: String(body.provider), configured: true }]);
+        } else {
+          setConfiguredProviders([]);
+        }
       })
       .catch(() => {
-        if (active) setGoogleSignInAvailable(false);
+        if (active) {
+          setGoogleSignInAvailable(false);
+          setConfiguredProviders([]);
+        }
       });
     return () => { active = false; };
   }, []);
 
-  const handleGoogleSignIn = async () => {
+  const handleOAuthSignIn = async (providerId: OAuthProviderId = "google") => {
     if (isTauriRuntime()) {
       setSigningIn(true);
+      setSigningInProvider(providerId);
       setAuthError(null);
       try {
         await startNativeSignIn();
         notifyNativeAuthChanged();
         await updateSession();
       } catch (err) {
-        setAuthError(formatDesktopError(err, "We couldn't start Google sign-in. Please try again."));
+        setAuthError(formatDesktopError(err, "We couldn't start desktop sign-in. Please try again."));
       } finally {
         setSigningIn(false);
+        setSigningInProvider(null);
       }
       return;
     }
@@ -157,13 +176,15 @@ export function AccountPanel({
       return;
     }
     setSigningIn(true);
+    setSigningInProvider(providerId);
     setAuthError(null);
     try {
-      const result = await signIn("google", { callbackUrl: window.location.pathname.startsWith("/workspaces/") ? window.location.pathname : "/workspaces" });
+      const result = await signIn(providerId, { callbackUrl: window.location.pathname.startsWith("/workspaces/") ? window.location.pathname : "/workspaces" });
       if (result?.error) throw new Error(result.error);
     } catch {
-      setAuthError("We couldn't start Google sign-in. Please try again.");
+      setAuthError("We couldn't start sign-in. Please try again.");
       setSigningIn(false);
+      setSigningInProvider(null);
     }
   };
 
@@ -297,7 +318,7 @@ export function AccountPanel({
         <div className="m-3 p-2.5 rounded border border-warn/40 bg-warn/10 text-warn text-[10.5px] leading-relaxed flex items-start gap-2">
           <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
           <div className="flex-1">
-            <b className="block font-semibold">Google Sign-In Alert</b>
+            <b className="block font-semibold">Sign-In Notice</b>
             <span>{authError}</span>
           </div>
         </div>
@@ -361,7 +382,7 @@ export function AccountPanel({
                   <Edit2 className="w-3 h-3" />
                   Edit Profile & Avatar
                 </button>
-                <span className="text-[9.5px] font-mono text-muted-foreground/80">Google Auth active</span>
+                <span className="text-[9.5px] font-mono text-muted-foreground/80">Cloud identity active</span>
               </div>
             </div>
           ) : (
@@ -573,83 +594,72 @@ export function AccountPanel({
           )}
         </div>
       ) : (
-        /* Unauthenticated: Clean, Single Google Login */
+        /* Unauthenticated: Multi-Provider OAuth Sign-In */
         <div className="zt-account-signin-card p-4 space-y-3">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-full bg-surface border border-border/80 grid place-items-center shadow-sm shrink-0">
-              {/* Authentic Google G Icon */}
-              <svg viewBox="0 0 24 24" className="w-4 h-4">
-                <path
-                  fill="#4285F4"
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                />
-              </svg>
-            </div>
-            <div>
-              <b className="text-xs font-semibold text-foreground">Sign in with Google</b>
-              <p className="text-[10px] text-muted-foreground mt-0.5 leading-relaxed">
-                Connect your verified Google account to sync named workspaces across devices.
-              </p>
-            </div>
+          <div>
+            <b className="text-xs font-semibold text-foreground">Connect ZTerminal Account</b>
+            <p className="text-[10px] text-muted-foreground mt-0.5 leading-relaxed">
+              Sign in with a verified OAuth identity to sync named workspaces across devices. Local charts and Python backtests stay on this computer.
+            </p>
           </div>
 
-          <div className="w-full pt-1">
+          <div className="w-full space-y-2 pt-1">
             {googleSignInAvailable === false ? (
               <div className="rounded border border-border bg-surface/60 p-3 text-[10px] leading-relaxed text-muted-foreground">
-                Cloud identity and synchronization are unavailable until this deployment has Google OAuth, a session secret, and PostgreSQL configured. Local research remains on this device.
+                Cloud identity and synchronization are unavailable until this deployment has an OAuth provider (Google, GitHub, Discord, or GitLab), a session secret, and PostgreSQL configured. Local research remains on this device.
               </div>
+            ) : isTauriRuntime() ? (
+              <button
+                type="button"
+                className="w-full py-2.5 px-4 rounded bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 font-medium text-xs shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-60 disabled:cursor-not-allowed hover:shadow"
+                disabled={signingIn}
+                onClick={() => void handleOAuthSignIn("google")}
+              >
+                {signingIn ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-slate-700" />
+                    <span>Opening browser sign-in…</span>
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="w-4 h-4 text-slate-700" />
+                    <span className="tracking-tight">Sign in via browser</span>
+                  </>
+                )}
+              </button>
             ) : (
-            <button
-              type="button"
-              className="w-full py-2.5 px-4 rounded bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 font-medium text-xs shadow-sm flex items-center justify-center gap-2.5 transition-all disabled:opacity-60 disabled:cursor-not-allowed hover:shadow"
-              disabled={signingIn || googleSignInAvailable !== true}
-              onClick={() => void handleGoogleSignIn()}
-            >
-              {signingIn ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-slate-700" />
-                  <span>Connecting to Google...</span>
-                </>
-              ) : (
-                <>
-                  <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0">
-                    <path
-                      fill="#4285F4"
-                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                    />
-                  </svg>
-                  <span className="tracking-tight">Continue with Google</span>
-                </>
-              )}
-            </button>
+              (configuredProviders.length ? configuredProviders : [{ id: "google" as OAuthProviderId, name: "Google", configured: true }]).map(provider => {
+                const isPrimary = provider.id === "google";
+                return (
+                  <button
+                    key={provider.id}
+                    type="button"
+                    className={cn(
+                      "w-full py-2 px-4 rounded font-medium text-xs flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed",
+                      isPrimary
+                        ? "bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 shadow-sm"
+                        : "bg-surface hover:bg-hover text-foreground border border-border",
+                    )}
+                    disabled={signingIn || googleSignInAvailable !== true}
+                    onClick={() => void handleOAuthSignIn(provider.id)}
+                  >
+                    {signingInProvider === provider.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <ProviderIcon id={provider.id} />
+                    )}
+                    <span className="tracking-tight">
+                      {signingInProvider === provider.id ? `Connecting to ${provider.name}…` : `Continue with ${provider.name}`}
+                    </span>
+                  </button>
+                );
+              })
             )}
-            {googleSignInAvailable !== false && <p className="text-[9.5px] text-center text-muted-foreground mt-2">
-              Google is the exclusive authentication provider for ZTerminal.
-            </p>}
+            {googleSignInAvailable !== false && (
+              <p className="text-[9.5px] text-center text-muted-foreground mt-2">
+                {isTauriRuntime() ? "Choose Google, GitHub, Discord, or GitLab in your browser." : <>Verified OAuth only · <a href="/sign-in" className="underline underline-offset-2 hover:text-foreground">Open full sign-in page</a></>}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -688,11 +698,11 @@ export function AccountPanel({
       </div>
 
       <div className="zt-account-not-connected">
-        <b>{authenticated ? "Google Account Verified" : "No trading account connected"}</b>
+        <b>{authenticated ? "Verified OAuth Account" : "No trading account connected"}</b>
         <p>
           {authenticated
-            ? "Your identity is authenticated via Google. Named workspaces can sync across devices; no broker, order, or execution authority is attached."
-            : "Google sign-in is used only for workspace identity and synchronization. It never grants brokerage, balance, position, or order permissions."}
+            ? "Your identity is authenticated via a verified OAuth provider. Named workspaces can sync across devices; no broker, order, or execution authority is attached."
+            : "OAuth sign-in is used only for workspace identity and synchronization. It never grants brokerage, balance, position, or order permissions."}
         </p>
       </div>
     </section>

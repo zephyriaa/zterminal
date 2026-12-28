@@ -63,6 +63,7 @@ type Props = {
   productLabel: string;
   timeframe: Timeframe;
   archived: boolean;
+  hideToolbarReturnLive?: boolean;
   price: string;
   providerLabel: string;
   dataStatus: string;
@@ -162,7 +163,7 @@ export function ChartToolbar(props: Props) {
         {props.symbol} <small>{props.productLabel}</small>
       </span>
 
-      {props.archived && (
+      {props.archived && !props.hideToolbarReturnLive && (
         <button className="zt-chart-toolbar-button" onClick={props.onReturnLive}>
           Return to live →
         </button>
@@ -398,8 +399,14 @@ export function ChartToolbar(props: Props) {
           </div>
 
           <span
-            className={cn("zt-chart-feed-indicator", props.dataStatus === "LIVE" && "is-live")}
-            title={props.statusReason ?? "Research feed status"}
+            className={cn(
+              "zt-chart-feed-indicator",
+              props.dataStatus === "LIVE" && "is-live",
+              (props.dataStatus === "RECONNECTING" || props.dataStatus === "DEGRADED" || props.dataStatus === "STALE") && "is-warn",
+              props.dataStatus === "UNAVAILABLE" && "is-neg",
+            )}
+            title={props.statusReason ?? "Live feed status"}
+            aria-label={`Feed status: ${props.dataStatus}`}
           >
             <i />
             {props.dataStatus}
@@ -422,7 +429,8 @@ export function ChartToolbar(props: Props) {
                 "zt-chart-toolbar-button flex items-center gap-1 px-1.5",
                 currentLayout !== "1" && "is-active font-semibold text-[#c8b6f6]"
               )}
-              title="Multi-Chart Layout Grid"
+              aria-label={`Multi-Chart Layout Grid (${currentLayout})`}
+              title={`Multi-Chart Layout Grid (${currentLayout})`}
             >
               {currentLayout === "1" && <Maximize2 className="h-3 w-3" />}
               {currentLayout === "2h" && <Columns2 className="h-3 w-3" />}
@@ -580,7 +588,7 @@ export function ChartToolbar(props: Props) {
           className="zt-chart-toolbar-button is-icon"
           onClick={props.onSettings}
           aria-label="Open chart settings"
-          title="Chart settings"
+          title="Chart settings (Ctrl+Shift+.)"
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
         </button>

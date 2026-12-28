@@ -15,12 +15,27 @@ export function googleIdentityVerified(account: { provider?: string; providerAcc
     account.providerAccountId === claims.sub && typeof claims.email === "string" && claims.email.includes("@") && claims.email_verified === true;
 }
 
+/** Fail-closed identity verification across all supported OAuth providers. */
+export function oauthIdentityVerified(account: { provider?: string; providerAccountId?: string } | null, profile: unknown) {
+  if (!account?.provider || !account.providerAccountId || !profile || typeof profile !== "object") return false;
+  if (account.provider === "google") return googleIdentityVerified(account, profile);
+  const claims = profile as { id?: unknown; sub?: unknown; email?: unknown; verified?: unknown; email_verified?: unknown };
+  const validEmail = typeof claims.email === "string" && claims.email.includes("@");
+  if (!validEmail) return false;
+  const rawId = claims.id ?? claims.sub;
+  const id = typeof rawId === "string" ? rawId : typeof rawId === "number" && Number.isFinite(rawId) ? String(rawId) : null;
+  if (!id || id !== account.providerAccountId) return false;
+  if (account.provider === "github" || account.provider === "gitlab") return true;
+  if (account.provider === "discord") return claims.verified === true || claims.email_verified === true;
+  return false;
+}
+
 export function authErrorMessage(code: string | null) {
   if (!code) return null;
-  if (code === "OAuthAccountNotLinked") return "This email is linked to another sign-in method. Use that method before linking Google.";
-  if (code === "AccessDenied") return "Google sign-in was cancelled or permission was denied.";
+  if (code === "OAuthAccountNotLinked") return "This email is already linked to another sign-in provider. Use that provider first.";
+  if (code === "AccessDenied") return "Sign-in was cancelled or permission was denied.";
   if (code === "OAuthCallback") return "Sign-in could not be verified. Enable cookies and start again from ZTerminal.";
-  return "We couldn't complete Google sign-in. Please try again.";
+  return "We couldn't complete sign-in. Please try again.";
 }
 
 /** Cookie-authenticated mutations require the browser's same-origin boundary. */

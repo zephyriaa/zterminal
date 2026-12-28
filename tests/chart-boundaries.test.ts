@@ -128,7 +128,7 @@ test("all four series types and seven timeframes receive their own input OHLCV",
       pendingIndicatorResetRef: { current: null }, latestBarsRef: { current: [] }, unmountedRef: { current: false },
       classifySeriesDelta, buildSeriesRenderMeta, getPendingIndicatorCatchupSlices, evaluateIndicator, evaluateIndicatorTail, evaluateIndicatorsAsync,
       isTauriRuntime: () => false,
-      settings: { candleUpColor: "#00ff00", candleDownColor: "#ff0000" }, pageViewRef: { current: null }, setStudyWarnings() {},
+      settings: { candleUpColor: "#00ff00", candleDownColor: "#ff0000" }, pageViewRef: { current: null }, setStudyWarnings() {}, setRenderError() {},
     })();
     assert.deepEqual(prices.map(p => p.time), bars.map(b => b.t / 1000));
     assert.deepEqual(prices.map(p => p.close ?? p.value), bars.map(b => b.c));
@@ -205,6 +205,7 @@ test("async Tauri indicator reset does not overwrite concurrent live update/appe
     settings: { candleUpColor: "#00ff00", candleDownColor: "#ff0000" },
     pageViewRef: { current: null },
     setStudyWarnings() {},
+    setRenderError() {},
     LineStyle: { Solid: 0, Dashed: 2, Dotted: 1 },
     HistogramSeries: "Histogram",
     AreaSeries: "Area",

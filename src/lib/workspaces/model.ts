@@ -3,9 +3,9 @@ import type { ScriptRecord } from "../local-research/contracts";
 import type { DirectVenue } from "../market/public-data";
 
 export const STARTERS = {
-  chart: { name: "Chart", description: "One chart. Add tools as you need them." },
-  orderflow: { name: "Order Flow", description: "Chart and live order-book context." },
-  research: { name: "Python Research", description: "Chart and Python editor. Reports open after a run." },
+  chart: { name: "Chart", description: "Inspect multi-venue candles, draw levels, and layer indicators." },
+  orderflow: { name: "Order Flow", description: "Watch live L2 order-book depth alongside price and aggressor flow." },
+  research: { name: "Python Research", description: "Write a Python strategy, run a local backtest, and inspect trades on archived bars." },
 } as const;
 export type WorkspaceStarter = keyof typeof STARTERS;
 export const timeframeSchema = z.enum(["1m", "5m", "15m", "30m", "1h", "4h", "1d"]);

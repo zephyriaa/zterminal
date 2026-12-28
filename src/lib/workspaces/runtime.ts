@@ -10,6 +10,12 @@ import { defaultResearchConfig, type ResearchConfig } from "@/lib/local-research
 import { copyWorkspace, workspaceSnapshotSchema, type WorkspaceRecord } from "./model";
 import { createWorkspace, getWorkspace, updateWorkspace } from "./storage";
 import { saveCloudWorkspace, WorkspaceCloudError } from "./cloud";
+import {
+  getSampleHealthAnalysis,
+  getSampleResearchResult,
+  SAMPLE_RESULT_ID,
+  SAMPLE_WORKSPACE_ID,
+} from "./sample-workspace";
 
 export type WorkspaceSaveState = { local: string; cloud: string; conflict: boolean; pending: boolean };
 
@@ -40,7 +46,25 @@ export async function restoreWorkspaceRuntime(record: WorkspaceRecord) {
   const config = s.research ? s.research.config as unknown as ResearchConfig : defaultResearchConfig();
   validateConfig(config);
   const drafts = { ...record.importedDrafts, ...useResearch.getState().drafts };
-  useResearch.setState({ drafts, config, params: s.research?.params ?? {}, minimap: s.research?.minimap ?? false, activeId: s.research?.activeId && drafts[s.research.activeId] ? s.research.activeId : Object.keys(drafts)[0], chartResult: null, result: null, selectedTrade: null, instrument: null, diagnostic: null });
+  const isSampleWorkspace = s.id === SAMPLE_WORKSPACE_ID;
+  const sampleResult = isSampleWorkspace ? getSampleResearchResult() : null;
+  const sampleAnalysis = isSampleWorkspace ? [getSampleHealthAnalysis()] : [];
+  useResearch.setState({
+    drafts,
+    config,
+    params: s.research?.params ?? {},
+    minimap: s.research?.minimap ?? false,
+    activeId: s.research?.activeId && drafts[s.research.activeId] ? s.research.activeId : Object.keys(drafts)[0],
+    chartResult: sampleResult,
+    result: sampleResult,
+    analyses: sampleAnalysis,
+    archived: sampleResult
+      ? [{ id: SAMPLE_RESULT_ID, name: sampleResult.name, created: sampleResult.createdAt }]
+      : [],
+    selectedTrade: null,
+    instrument: null,
+    diagnostic: null,
+  });
 }
 
 export function workspaceRuntime(initial: WorkspaceRecord, owns: () => boolean, report: (state: WorkspaceSaveState) => void) {

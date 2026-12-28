@@ -9,6 +9,7 @@ import { pricePrecision } from "@/lib/market/contracts";
 import { chartDocumentKey, PRIMARY_CHART_ID } from "@/lib/chart/contracts";
 import { CHART_OVERLAY_SCHEMA_VERSION } from "@/lib/chart/overlays/contracts";
 import { DEFAULT_ORDER_FLOW_SETTINGS, ORDER_FLOW_CONTEXT_ID, sanitizeOrderFlowSettings } from "@/lib/market/order-flow-context";
+import { describeFeedState } from "@/lib/market/feed-state";
 import { useChartDocuments } from "@/stores/chart-documents";
 import type { DepthLevel, Timeframe } from "@/lib/market/types";
 import { OrderFlowContext } from "./order-flow-context";
@@ -83,11 +84,12 @@ export function buildOrderbookLadder(levels: readonly DepthLevel[], maxLevels = 
 }
 
 export function OrderbookPanel() {
-  const { symbol, activeWorkspaceId, timeframe } = useWorkspace(
+  const { symbol, activeWorkspaceId, timeframe, aggregated } = useWorkspace(
     useShallow(s => ({
       symbol: s.symbol,
       activeWorkspaceId: s.activeWorkspaceId,
       timeframe: s.timeframe,
+      aggregated: s.aggregated,
     })),
   );
   const stream = useMarketStream(symbol, { trades: 2000, depth: true });
@@ -120,23 +122,49 @@ export function OrderbookPanel() {
     setStagedNote(`Staged ${formatPrice(price)} (${side === "buy" ? "Bid" : "Ask"})`);
   };
 
+  const depthStreamState = stream.health?.streams?.depth.state;
+  const feedState = describeFeedState({
+    state,
+    dataStatus: !live && depthStreamState === "GAP_DETECTED" ? "DEGRADED" : (stream.depthStatus ?? dataStatus),
+    reason: stream.health?.streams?.depth.reason ?? reason,
+  });
+  const venueLabel = provider === "gateio" ? "Gate.io" : provider ? provider.toUpperCase() : "No venue";
   const emptyStatusTitle = !live
-    ? !contract.verified ? "UNVERIFIED INSTRUMENT" : stream.health?.streams?.depth ? `DEPTH: ${stream.health.streams.depth.state}` : dataStatus === "UNAVAILABLE"
-      ? "UNAVAILABLE"
-      : "FEED: DISCONNECTED"
+    ? !contract.verified
+      ? "UNVERIFIED INSTRUMENT"
+      : depthStreamState === "GAP_DETECTED"
+        ? "DEPTH: GAP DETECTED"
+        : `DEPTH: ${feedState.code}`
     : "No verified depth available";
 
   return (
     <section className="zt-orderbook overflow-y-auto" aria-label="Live order book" data-testid="orderbook-panel">
       <header>
-        <b>{symbol}</b>
-        <span>{provider ?? "No provider"} · {live ? dataStatus : emptyStatusTitle}</span>
+        <div className="flex flex-col gap-0.5">
+          <b>{symbol}</b>
+          <span className="zt-ob-scope-chip">{venueLabel} L2 · Single venue{aggregated ? " · Chart uses 4 venues" : ""}</span>
+        </div>
+        <span className={`zt-feed-badge is-${feedState.tone}`}>{live ? "Live" : feedState.label}{feedState.retrying && !live ? " (retrying)" : ""}</span>
       </header>
       <span className="sr-only" aria-live="polite">{stagedNote}</span>
       {!hasLevels ? (
         <div className="zt-dock-empty" role="status">
           <b>{emptyStatusTitle}</b>
           <p>{stream.health?.streams?.depth.reason ?? reason ?? (!live ? "Exchange WebSocket disconnected or feed unavailable." : "Depth has not been verified for the selected venue and instrument.")}</p>
+          {!live && (
+            <div className="mt-2 flex flex-col items-center gap-2">
+              <span className="text-[10px] text-muted-foreground">
+                {feedState.retrying ? "Automatically retrying connection." : "Live depth is withheld while disconnected."}
+              </span>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event("zterminal:reconnect-feed"))}
+                className="rounded-md border border-white/[0.12] bg-white/[0.04] px-3 py-1 text-[11px] font-medium text-foreground hover:border-[#b5a2e8]/45 hover:bg-white/[0.08]"
+              >
+                Reconnect {venueLabel}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <table>
@@ -209,7 +237,7 @@ export function OrderbookPanel() {
         onChange={next => { const id = useChartDocuments.getState().ensure(seed); useChartDocuments.getState().setOverlay(id, { schemaVersion: CHART_OVERLAY_SCHEMA_VERSION, id: ORDER_FLOW_CONTEXT_ID, type: "order-flow-context", visible: true, zIndex: 0, settings: next }); }}
         onVisible={() => { if (context) useChartDocuments.getState().setOverlay(documentId, { ...context, visible: !context.visible }); }}
         onRemove={() => useChartDocuments.getState().removeOverlay(documentId, ORDER_FLOW_CONTEXT_ID)} />
-      <footer>{contract.exchange} · {contract.product} · Tick {contract.tickSize}{stagedNote ? ` · ${stagedNote}` : ""}</footer>
+      <footer>{contract.verified ? `${contract.exchange} · ${contract.product} · Tick ${contract.tickSize}` : `${venueLabel} · Unverified metadata`}{stagedNote ? ` · ${stagedNote}` : ""}</footer>
     </section>
   );
 }

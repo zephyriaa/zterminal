@@ -65,7 +65,9 @@ import type { DrawingTool, MagnetMode } from "@/lib/chart/drawings/contracts";
 import { isDrawingVisible } from "@/lib/chart/drawings/geometry";
 import { DrawingPrimitive } from "@/lib/chart/drawings/primitive";
 import { isTauriRuntime, saveBinaryExportFile } from "@/lib/desktop/runtime";
+import { probeCanvasPaint, resolveChartViewState } from "@/lib/chart/render-state";
 import { DrawingInteractionLayer } from "./drawing-interaction-layer";
+import { SvgCandleFallback } from "./svg-candle-fallback";
 import type { IndicatorInstance } from "@/lib/indicator-library";
 import { createStudy, migrateStudy } from "@/lib/indicator-library";
 import { evaluateIndicator, evaluateIndicatorTail, evaluateIndicatorsAsync } from "@/lib/chart/indicators/evaluators";
@@ -246,6 +248,13 @@ export function TerminalChart({
   const loadOlderRef = useRef<(() => void) | null>(null);
   const pageViewRef = useRef<{ from: Time; to: Time } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const [useSvgFallback, setUseSvgFallback] = useState(false);
+  const [chartInstanceKey, setChartInstanceKey] = useState(0);
+  const [historyRetryNonce, setHistoryRetryNonce] = useState(0);
+  const wasZeroSizedRef = useRef(true);
+  const latestFocusRangeRef = useRef(focusRange);
+  useEffect(() => { latestFocusRangeRef.current = focusRange; }, [focusRange]);
   const [internalReplayIndex, setInternalReplayIndex] = useState<number | null>(null);
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [replaySpeed, setReplaySpeed] = useState<1 | 2 | 5 | 10>(1);
@@ -439,7 +448,7 @@ export function TerminalChart({
     return () => {
       cancelled = true; controller.abort();
     };
-  }, [provider, symbol, timeframe, tfSec, snapshot, historyKey, isAggregated]);
+  }, [provider, symbol, timeframe, tfSec, snapshot, historyKey, isAggregated, historyRetryNonce]);
 
   // Handle live trade update (single-venue only; aggregated uses periodic 5s reconciliation)
   useEffect(() => {
@@ -546,11 +555,19 @@ export function TerminalChart({
 
   // Initialize chart
   useEffect(() => {
-    if (!chartContainerRef.current) return;
+    if (useSvgFallback || !chartContainerRef.current) return;
 
-    const chart = createChart(chartContainerRef.current, lightweightChartOptions(settings, themeColors().axisText, fontSize));
-    
+    let chart: IChartApi;
+    try {
+      chart = createChart(chartContainerRef.current, lightweightChartOptions(settingsRef.current, themeColors().axisText, fontSize));
+    } catch (cause) {
+      setRenderError(`Chart renderer failed to initialize: ${cause instanceof Error ? cause.message : String(cause)}`);
+      return;
+    }
+
+    setRenderError(null);
     chartRef.current = chart;
+    wasZeroSizedRef.current = chartContainerRef.current.clientWidth <= 0 || chartContainerRef.current.clientHeight <= 0;
 
     if (onCrosshair) {
       chart.subscribeCrosshairMove((param) => {
@@ -588,8 +605,37 @@ export function TerminalChart({
           const width = chartContainerRef.current.clientWidth;
           const height = chartContainerRef.current.clientHeight;
           if (width > 0 && height > 0) {
-            chart.resize(width, height);
-            chart.applyOptions({ timeScale: { rightOffset: width < 640 ? Math.min(5, settingsRef.current.futureBars) : settingsRef.current.futureBars } });
+            try {
+              chart.resize(width, height);
+              const activeFocus = latestFocusRangeRef.current;
+              if (!activeFocus) {
+                chart.applyOptions({ timeScale: { rightOffset: width < 640 ? Math.min(5, settingsRef.current.futureBars) : settingsRef.current.futureBars } });
+              }
+              if ((wasZeroSizedRef.current || activeFocus) && latestBarsRef.current.length > 0) {
+                const barsArr = latestBarsRef.current;
+                if (activeFocus && activeFocus.to > activeFocus.from) {
+                  let fromIdx = barsArr.findIndex(b => b.t >= activeFocus.from);
+                  let toIdx = -1;
+                  for (let i = barsArr.length - 1; i >= 0; i--) {
+                    if (barsArr[i].t <= activeFocus.to) {
+                      toIdx = i;
+                      break;
+                    }
+                  }
+                  if (fromIdx < 0) fromIdx = 0;
+                  if (toIdx < 0) toIdx = barsArr.length - 1;
+                  if (fromIdx < toIdx) chart.timeScale().setVisibleLogicalRange({ from: fromIdx, to: toIdx });
+                  else chart.timeScale().fitContent();
+                } else {
+                  chart.timeScale().fitContent();
+                }
+              }
+            } catch (cause) {
+              setRenderError(`Chart resize failed: ${cause instanceof Error ? cause.message : String(cause)}`);
+            }
+            wasZeroSizedRef.current = false;
+          } else {
+            wasZeroSizedRef.current = true;
           }
         }
       });
@@ -760,14 +806,19 @@ function applyZTerminalWatermark(
       }
     };
     window.addEventListener("zterminal:capture-chart", onCapture);
+    const onRefresh = () => setHistoryRetryNonce(n => n + 1);
+    window.addEventListener("zterminal:refresh-chart", onRefresh);
 
     return () => {
+      if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
       window.removeEventListener("zterminal:capture-chart", onCapture);
+      window.removeEventListener("zterminal:refresh-chart", onRefresh);
       resizeObserver.disconnect();
       markerPlugin.current?.detach(); markerPlugin.current = null;
+      seriesMetaRef.current = null;
       chart.remove(); chartRef.current = null; seriesRef.current = null; volumeSeriesRef.current = null; drawingPrimitiveRef.current = null; bigTradesPrimitiveRef.current = null; openLevelsPrimitiveRef.current = null; heatmapPrimitiveRef.current = null; footprintPrimitiveRef.current = null; liquidationsPrimitiveRef.current = null; gexLevelsPrimitiveRef.current = null; optionsFlowPrimitiveRef.current = null; indicatorSeriesRef.current.clear(); overlaySubSeriesRef.current.clear();
     };
-  }, []);
+  }, [chartInstanceKey, useSvgFallback]);
 
   // Pan left near the loaded boundary, or explicitly request one older page.
   useEffect(() => {
@@ -814,11 +865,15 @@ function applyZTerminalWatermark(
   useEffect(() => {
     settingsRef.current = settings;
     if (chartRef.current) {
-      chartRef.current.applyOptions(lightweightChartOptions(settings, themeColors().axisText, fontSize));
-      const width = chartContainerRef.current?.clientWidth ?? 0;
-      chartRef.current.applyOptions({ timeScale: { rightOffset: width < 640 ? Math.min(5, settings.futureBars) : settings.futureBars } });
+      try {
+        chartRef.current.applyOptions(lightweightChartOptions(settings, themeColors().axisText, fontSize));
+        const width = chartContainerRef.current?.clientWidth ?? 0;
+        chartRef.current.applyOptions({ timeScale: { rightOffset: width < 640 ? Math.min(5, settings.futureBars) : settings.futureBars } });
+      } catch (cause) {
+        setRenderError(`Chart options update failed: ${cause instanceof Error ? cause.message : String(cause)}`);
+      }
     }
-  }, [settings, fontSize]);
+  }, [settings, fontSize, chartInstanceKey, useSvgFallback]);
 
   // Apply main series type
   useEffect(() => {
@@ -887,7 +942,7 @@ function applyZTerminalWatermark(
     mainSeries.attachPrimitive(optionsFlowPrimitive);
     optionsFlowPrimitiveRef.current = optionsFlowPrimitive;
     seriesMetaRef.current = null;
-  }, [chartType]);
+  }, [chartType, chartInstanceKey, useSvgFallback]);
 
   useEffect(() => {
     gexLevelsPrimitiveRef.current?.setProfile(
@@ -1133,12 +1188,12 @@ function applyZTerminalWatermark(
       volumeSeriesRef.current = null;
       seriesMetaRef.current = null;
     }
-  }, [indicators.volume]);
+  }, [indicators.volume, chartInstanceKey, useSvgFallback]);
 
   useEffect(() => {
     if (!chartRef.current) return;
     applyVolumePaneLayout(chartRef.current, volumePaneHeight);
-  }, [indicators.volume, volumePaneHeight]);
+  }, [indicators.volume, volumePaneHeight, chartInstanceKey, useSvgFallback]);
 
   useEffect(() => {
     if (!seriesRef.current) return;
@@ -1274,29 +1329,37 @@ function applyZTerminalWatermark(
     }
 
     // Full reset path
-    const timeData = availableBars.map(b => (b.t / 1000) as Time);
-    if (chartType === "candles" || chartType === "bars") {
-      seriesRef.current.setData(availableBars.map((b, i) => ({
-        time: timeData[i],
-        open: b.o,
-        high: b.h,
-        low: b.l,
-        close: b.c,
-      })));
-    } else {
-      seriesRef.current.setData(availableBars.map((b, i) => ({
-        time: timeData[i],
-        value: b.c,
-      })));
+    try {
+      const timeData = availableBars.map(b => (b.t / 1000) as Time);
+      if (chartType === "candles" || chartType === "bars") {
+        seriesRef.current.setData(availableBars.map((b, i) => ({
+          time: timeData[i],
+          open: b.o,
+          high: b.h,
+          low: b.l,
+          close: b.c,
+        })));
+      } else {
+        seriesRef.current.setData(availableBars.map((b, i) => ({
+          time: timeData[i],
+          value: b.c,
+        })));
+      }
+
+      if (volumeSeriesRef.current && indicators.volume) {
+        volumeSeriesRef.current.setData(availableBars.map((b, i) => ({
+          time: timeData[i],
+          value: b.v,
+          color: b.c >= b.o ? `${settings.candleUpColor}48` : `${settings.candleDownColor}48`,
+        })));
+      }
+      setRenderError(null);
+    } catch (cause) {
+      setRenderError(`Failed to render ${availableBars.length.toLocaleString()} candles: ${cause instanceof Error ? cause.message : String(cause)}`);
+      return;
     }
 
-    if (volumeSeriesRef.current && indicators.volume) {
-      volumeSeriesRef.current.setData(availableBars.map((b, i) => ({
-        time: timeData[i],
-        value: b.v,
-        color: b.c >= b.o ? `${settings.candleUpColor}48` : `${settings.candleDownColor}48`,
-      })));
-    }
+    const timeData = availableBars.map(b => (b.t / 1000) as Time);
 
     const activeOutputs = new Set<string>();
     const warnings: string[] = [];
@@ -1405,8 +1468,39 @@ function applyZTerminalWatermark(
     }
 
     seriesMetaRef.current = buildSeriesRenderMeta(renderKey, availableBars);
-    if (pageViewRef.current) { chart.timeScale().setVisibleRange(pageViewRef.current); pageViewRef.current = null; }
-  }, [availableBars, chartType, historyKey, indicatorInstances, indicators, pythonBindings, settings.candleUpColor, settings.candleDownColor, timeframe, timezone]);
+    if (pageViewRef.current) {
+      try { chart.timeScale().setVisibleRange(pageViewRef.current); } catch { /* ignore stale range */ }
+      pageViewRef.current = null;
+    }
+  }, [availableBars, chartType, historyKey, indicatorInstances, indicators, pythonBindings, settings.candleUpColor, settings.candleDownColor, timeframe, timezone, chartInstanceKey, useSvgFallback]);
+
+  // Verify the canvas actually painted pixels after bars load into a visible plot container.
+  useEffect(() => {
+    if (useSvgFallback || !availableBars.length) return;
+    let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
+    const probe = () => {
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          if (cancelled) return;
+          const container = chartContainerRef.current;
+          if (!container || container.clientWidth <= 0 || container.clientHeight <= 0) return;
+          const result = probeCanvasPaint(container);
+          if (!result.ok) {
+            setRenderError(`Renderer produced blank output (${availableBars.length.toLocaleString()} bars loaded, ${result.width}×${result.height} canvas). ${result.reason ?? ""}`.trim());
+          }
+        });
+      });
+    };
+    const timer = window.setTimeout(probe, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [availableBars.length, historyKey, chartType, chartInstanceKey, useSvgFallback]);
 
   useEffect(() => {
     if (!seriesRef.current) return;
@@ -1419,17 +1513,70 @@ function applyZTerminalWatermark(
         text: m.label || "",
       })) as any;
     markerPlugin.current.setMarkers(tvMarkers);
-  }, [markers, availableBars, chartType, settings.candleUpColor, settings.candleDownColor]);
+  }, [markers, availableBars, chartType, settings.candleUpColor, settings.candleDownColor, chartInstanceKey, useSvgFallback]);
 
   useEffect(() => {
-    if (!chartRef.current || !snapshot?.length) return;
-    if (focusRange) chartRef.current.timeScale().setVisibleRange({ from: (focusRange.from / 1000) as Time, to: (focusRange.to / 1000) as Time });
-    else chartRef.current.timeScale().fitContent();
-  }, [snapshot, focusRange]);
+    if (!chartRef.current || !normalizedSnapshot.length) return;
+    const chart = chartRef.current;
+    const applyFocus = () => {
+      try {
+        if (focusRange && focusRange.to > focusRange.from) {
+          let fromIdx = normalizedSnapshot.findIndex(b => b.t >= focusRange.from);
+          let toIdx = -1;
+          for (let i = normalizedSnapshot.length - 1; i >= 0; i--) {
+            if (normalizedSnapshot[i].t <= focusRange.to) {
+              toIdx = i;
+              break;
+            }
+          }
+          if (fromIdx < 0) fromIdx = 0;
+          if (toIdx < 0) toIdx = normalizedSnapshot.length - 1;
+          if (fromIdx < toIdx) {
+            chart.timeScale().setVisibleLogicalRange({ from: fromIdx, to: toIdx });
+            return;
+          }
+        }
+        chart.timeScale().fitContent();
+      } catch {
+        try { chart.timeScale().fitContent(); } catch { /* ignore */ }
+      }
+    };
+    const raf = requestAnimationFrame(applyFocus);
+    return () => cancelAnimationFrame(raf);
+  }, [normalizedSnapshot, focusRange, chartInstanceKey, useSvgFallback]);
+
+  const viewState = resolveChartViewState({
+    loading,
+    barsCount: availableBars.length,
+    fetchError: err,
+    renderError,
+    isArchived: Boolean(snapshot),
+    isReplay: effectiveReplayIndex != null,
+    dataStatus,
+  });
+
+  const resetRenderer = () => {
+    setUseSvgFallback(false);
+    setRenderError(null);
+    setChartInstanceKey(key => key + 1);
+  };
 
   return (
-    <div className="relative h-full w-full bg-background" onDoubleClick={() => chartRef.current?.timeScale().fitContent()}>
-      <div ref={chartContainerRef} className="absolute inset-0 z-10" />
+    <div className="relative h-full w-full bg-background" data-chart-state={viewState} onDoubleClick={() => { if (!useSvgFallback) chartRef.current?.timeScale().fitContent(); }}>
+      {useSvgFallback ? (
+        <SvgCandleFallback
+          bars={availableBars}
+          markers={markers}
+          upColor={settings.candleUpColor}
+          downColor={settings.candleDownColor}
+          bgColor={settings.backgroundColor}
+          focusRange={focusRange}
+          onCrosshair={onCrosshair}
+          onRetryCanvas={resetRenderer}
+        />
+      ) : (
+        <div ref={chartContainerRef} className="absolute inset-0 z-10" />
+      )}
       {hoveredOptionPrint && (
         <div className="pointer-events-none absolute right-3 top-10 z-50 min-w-56 rounded-[6px] border border-amber-400/30 bg-[#0c0e17]/95 px-3 py-2 font-mono text-[10px] shadow-xl backdrop-blur">
           <div className="mb-1 flex items-center justify-between gap-4">
@@ -1559,22 +1706,46 @@ function applyZTerminalWatermark(
       )}
       
       {activeHistory && <div className="absolute right-2 top-2 z-20 max-w-[52%] truncate rounded-[5px] border border-white/[0.07] bg-[#0a0c14]/72 px-2 py-0.5 font-mono-num text-[9px] text-[#81879d] backdrop-blur-sm transition-colors hover:max-w-[calc(100%-16px)] hover:whitespace-normal hover:border-[#b5a2e8]/30 hover:bg-[#0e101b]/95 hover:text-[#dbd6ea]" aria-label="History provenance">{activeHistory.selectedProvider === "aggregated" ? `AGGREGATED (${activeHistory.effectiveProvider.replace(/^aggregated\((.*)\)$/, "$1")})` : `${activeHistory.selectedProvider} / ${activeHistory.effectiveProvider}`} · {activeHistory.nativeSymbol} · {activeHistory.contract.product} · {activeHistory.environment} · {activeHistory.dataStatus} · {activeHistory.cache} · retrieved {new Date(activeHistory.retrievedAt).toLocaleString()} · source {activeHistory.sourceTimestamp == null ? "unknown" : new Date(activeHistory.sourceTimestamp).toLocaleString()} · {activeHistory.integrity} · volume {activeHistory.volumeUnit} · missing {activeHistory.gapCount} · {activeHistory.hasOpenCandle ? "includes unfinished candle" : "closed candles"}</div>}
-      {loading && (
-        <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-background/50 text-[11px] text-muted-foreground uppercase tracking-wider backdrop-blur-sm">
-          loading…
+      {viewState === "loading" && (
+        <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-background/55 text-[11px] text-muted-foreground uppercase tracking-wider backdrop-blur-sm" role="status">
+          Loading historical candles…
         </div>
       )}
-      {err && (
-        <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-background/80 text-[11px] text-neg backdrop-blur-sm">
-          {err}
+      {viewState === "render_error" && !useSvgFallback && (
+        <div className="absolute inset-0 z-30 grid place-items-center bg-background/90 p-6 backdrop-blur-sm" role="alert" data-testid="chart-render-error">
+          <div className="max-w-md space-y-3 rounded-lg border border-warn/40 bg-[#14111d] p-5 text-center shadow-2xl">
+            <h3 className="text-sm font-semibold text-foreground">Chart renderer could not display loaded candles</h3>
+            <p className="text-xs leading-relaxed text-muted-foreground">{renderError}</p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button type="button" onClick={resetRenderer} className="rounded-md border border-[#b5a2e8]/45 bg-[#b5a2e8]/15 px-3 py-1.5 text-xs font-medium text-[#ede7fb] hover:bg-[#b5a2e8]/25">
+                Reset &amp; re-render chart
+              </button>
+              {availableBars.length > 0 && (
+                <button type="button" onClick={() => setUseSvgFallback(true)} className="rounded-md border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-foreground hover:bg-white/[0.08]">
+                  Use SVG fallback renderer
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
-      {!snapshot && !loading && bars.length > 0 && <div className="absolute bottom-2 left-2 z-20 flex items-center gap-2 rounded-[5px] border border-white/[0.08] bg-[#0a0c14]/78 px-2.5 py-1 text-[10px] text-[#aca6be] backdrop-blur-sm transition-colors hover:border-[#b5a2e8]/32 hover:text-[#f0ecf9]">
+      {err && !bars.length && (
+        <div className="absolute inset-0 z-20 grid place-items-center bg-background/85 p-6 backdrop-blur-sm" role="alert">
+          <div className="max-w-md space-y-3 rounded-lg border border-neg/35 bg-[#1a1116] p-5 text-center">
+            <p className="text-xs font-medium text-neg">Historical data unavailable</p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">{err}</p>
+            <button type="button" onClick={() => setHistoryRetryNonce(n => n + 1)} className="rounded-md border border-white/[0.14] bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-foreground hover:bg-white/[0.1]">
+              Retry history load
+            </button>
+          </div>
+        </div>
+      )}
+      {!snapshot && !loading && bars.length > 0 && <div className="zt-history-load-pill absolute bottom-2 left-44 z-20 flex items-center gap-2 rounded-[5px] border border-white/[0.08] bg-[#0a0c14]/82 px-2.5 py-1 text-[10px] text-[#aca6be] backdrop-blur-sm transition-colors hover:border-[#b5a2e8]/32 hover:text-[#f0ecf9]">
         <button type="button" disabled={paging || historyEnd} onClick={() => loadOlderRef.current?.()}>{paging ? "Loading earlier history…" : "Load earlier history"}</button>
         {pageMessage && <span role="status">{pageMessage}</span>}
       </div>}
-      {!loading && !err && !bars.length && (
-        <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-background/80 text-center text-[11px] text-muted-foreground backdrop-blur-sm">
+      {viewState === "no_data" && !err && (
+        <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-background/80 text-center text-[11px] text-muted-foreground backdrop-blur-sm" role="status">
           No historical candles available for this market and timeframe.
         </div>
       )}
