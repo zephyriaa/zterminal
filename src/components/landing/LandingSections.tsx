@@ -1,84 +1,46 @@
 import Link from "next/link";
-import { EXAMPLES } from "@/lib/local-research/examples";
 import { IS_DESKTOP_EXPORT } from "@/lib/desktop/runtime";
-import { ProductFigure } from "./ProductFigure";
-import { captures } from "./landing-content";
+import { TradeInspectorShowcase } from "./TradeInspectorShowcase";
+import { CodeEvidencePanel } from "./CodeEvidencePanel";
 import styles from "./landing.module.css";
 
 export function CapabilitySections() {
   return (
     <section className={`${styles.capabilities} ${styles.container}`} aria-label="Inside ZTerminal">
-      <article data-public-reveal="content" className={styles.capability} aria-labelledby="desktop-preview-heading">
-        <div className={styles.capabilityCopy}>
-          <p className={styles.eyebrow}>02 / Desktop preview 0.2.1</p>
-          <h2 id="desktop-preview-heading">What the Linux build<br />lets you do today.</h2>
-          <p>
-            Run a native Rust and Tauri workstation on your machine. Open the bundled sample
-            workspace immediately without sign-in, live feeds, or Python setup, then step through
-            every trade on its immutable archived candles.
-          </p>
-          <div className={styles.sampleMetrics} aria-label="Bundled sample report summary">
-            <div><span>Net return</span><strong>+0.33%</strong></div>
-            <div><span>Max drawdown</span><strong>0.53%</strong></div>
-            <div><span>Trades</span><strong>5</strong></div>
-            <div><span>Sample bars</span><strong>128h</strong></div>
-          </div>
-          <p className={styles.sampleDisclaimer}>
-            Sample figures from 128 synthetic hourly BTC/USDT bars — flagged{" "}
-            <strong>Insufficient evidence</strong> inside the app. Not live performance.
-          </p>
-          <dl className={styles.capabilityList}>
-            <div><dt>Trade-to-chart verification</dt><dd>Click any report trade to center entry and exit fills on the exact run dataset.</dd></div>
-            <div><dt>Automatic local Python engine</dt><dd>Custom backtests provision a loopback virtual environment with vectorbt 0.28.1.</dd></div>
-            <div><dt>Renderer safety &amp; fallback</dt><dd>Detects blank WebKitGTK canvases with reset and built-in SVG candle fallback.</dd></div>
-          </dl>
-          {!IS_DESKTOP_EXPORT && (
-            <Link href="/download#linux" className={styles.textLink}>
-              Inspect Linux 0.2.1 preview<span aria-hidden="true">↗</span>
-            </Link>
-          )}
-        </div>
-        <div className={styles.capabilityVisual}>
-          <ProductFigure capture={captures.desktopTrade} eager />
-        </div>
-      </article>
+      <TradeInspectorShowcase />
 
-      <article data-public-reveal="content" className={`${styles.capability} ${styles.researchCapability}`} aria-labelledby="evidence-heading">
+      <article className={`${styles.capability} ${styles.researchCapability}`} aria-labelledby="evidence-heading">
         <div className={styles.capabilityCopy}>
-          <p className={styles.eyebrow}>03 / Research with provenance</p>
-          <h2 id="evidence-heading">Own the question.<br />Keep the evidence.</h2>
+          <p className={styles.eyebrow}>03 / Standard Python, local compute</p>
+          <h2 id="evidence-heading">
+            Own the rule.<br />
+            <em>Keep the evidence.</em>
+          </h2>
           <p>
-            Use standard Python to express a strategy. Run it locally, then preserve the source,
-            selected data, assumptions, and result together for inspection.
+            Write strategies in familiar Python with NumPy, pandas, and vectorbt running on your
+            own hardware. Every result binds the executed code, dataset snapshot, and friction
+            assumptions together for inspection.
           </p>
           <dl className={styles.capabilityList}>
-            <div><dt>Explicit assumptions</dt><dd>Fees, slippage, sizing, and historical range are attached before Run.</dd></div>
-            <div><dt>Resampling diagnostics</dt><dd>IID closed-trade bootstrap and stationary daily block bootstrap in Monte Carlo.</dd></div>
-            <div><dt>Traceable runs</dt><dd>Input, dataset, and result hashes stored in your local archive.</dd></div>
+            <div>
+              <dt>Explicit assumptions</dt>
+              <dd>Fees, slippage, cash allocation, and completed-bar fill timing declared before Run.</dd>
+            </div>
+            <div>
+              <dt>Bootstrap diagnostics</dt>
+              <dd>Seeded IID trade resampling and stationary daily block bootstrap in Monte Carlo.</dd>
+            </div>
+            <div>
+              <dt>Cryptographic provenance</dt>
+              <dd>Source, dataset, and result SHA-256 hashes archived directly on your device.</dd>
+            </div>
           </dl>
           <Link href="/docs/python-research" className={styles.textLink}>
             Read the Python research guide<span aria-hidden="true">↗</span>
           </Link>
         </div>
-        <div className={styles.codeEvidence}>
-          <div className={styles.codeHeader}>
-            <span className={styles.codeDot} aria-hidden="true" />
-            <span>moving_average.py</span>
-            <span>Python / ZTerminal SDK</span>
-          </div>
-          <pre className={styles.codeSnippet}><code>{EXAMPLES[0].source}</code></pre>
-          <div className={styles.codeFooter}>
-            <span>Educational strategy example</span>
-            <span>Local execution</span>
-          </div>
-          <div className={styles.evidenceLine}>
-            <span aria-hidden="true">↓</span>
-            <p>
-              Source + data + assumptions<br />
-              <strong>A reproducible research record.</strong>
-            </p>
-          </div>
-        </div>
+
+        <CodeEvidencePanel />
       </article>
     </section>
   );
@@ -86,54 +48,94 @@ export function CapabilitySections() {
 
 export function EcosystemSection() {
   return (
-    <section data-public-reveal="content" className={styles.ecosystem} aria-labelledby="ecosystem-heading">
-      <div className={`${styles.container} ${styles.ecosystemLayout}`}>
-        <div className={styles.ecosystemCopy}>
-          <p className={styles.eyebrow}>04 / Platforms</p>
+    <section className={styles.ecosystem} aria-labelledby="ecosystem-heading">
+      <div className={styles.container}>
+        <div className={styles.ecosystemHeader}>
+          <p className={styles.eyebrow}>04 / Browser &amp; desktop</p>
           <h2 id="ecosystem-heading">
-            Browser access today.<br />
-            <em>Native compute on your machine.</em>
+            Open in your browser.<br />
+            <em>Run natively on your machine.</em>
           </h2>
           <p>
-            Start immediately in any modern browser, run the Linux desktop preview locally, or
-            pair the Windows Research Helper with your browser session.
+            Start immediately on the web with zero installation, or choose a local runtime when
+            you want native desktop speed and offline Python execution.
           </p>
         </div>
-        <div className={styles.platforms}>
-          <div className={styles.platform}>
-            <div>
+
+        <div className={styles.platformGrid}>
+          <div className={styles.platformCard}>
+            <div className={styles.platformTop}>
               <h3>Web Terminal</h3>
-              <p>Open charts, sample research, and saved workspaces in your browser.</p>
-              <Link href="/workspaces" className={styles.textLink}>
+              <span className={`${styles.platformStatus} ${styles.statusLive}`}>Live</span>
+            </div>
+            <p>
+              Launch charts, inspect the archived research report, and manage local workspaces in
+              any modern browser.
+            </p>
+            <div className={styles.platformSpec}>
+              <span>Zero install · Saved locally</span>
+              <span>Pair Windows Helper anytime</span>
+            </div>
+            <div className={styles.platformActions}>
+              <Link href="/workspaces" className={styles.primaryButtonSmall}>
                 Open Web Terminal<span aria-hidden="true">↗</span>
               </Link>
             </div>
-            <span className={`${styles.platformStatus} ${styles.statusLive}`}>Live</span>
           </div>
 
-          <div className={styles.platform}>
-            <div>
-              <h3>Linux Desktop (0.2.1)</h3>
-              <p>Native Rust/Tauri preview packaged as .deb (amd64) with bundled Python helper.</p>
-              <Link href={IS_DESKTOP_EXPORT ? "/workspaces" : "/download#linux"} className={styles.textLink}>
-                {IS_DESKTOP_EXPORT ? "Open workspaces" : "View Linux preview"}
-                <span aria-hidden="true">↗</span>
-              </Link>
+          <div className={`${styles.platformCard} ${styles.platformCardFeatured}`}>
+            <div className={styles.platformTop}>
+              <h3>Linux Desktop</h3>
+              <span className={`${styles.platformStatus} ${styles.statusPreview}`}>
+                {IS_DESKTOP_EXPORT ? "Installed" : "Preview · v0.2.1"}
+              </span>
             </div>
-            <span className={`${styles.platformStatus} ${styles.statusPreview}`}>
-              {IS_DESKTOP_EXPORT ? "Installed" : "Preview"}
-            </span>
+            <p>
+              Native Rust &amp; Tauri v2 workstation with bundled offline sample workspace and
+              automatic loopback Python research engine.
+            </p>
+            <div className={styles.platformSpec}>
+              <span>.deb (amd64) · 20.8 MiB · Unsigned preview</span>
+              <span>Tested: Debian 13 (Cutefish 1.0) · SHA-256 published</span>
+            </div>
+            <div className={styles.platformActions}>
+              {IS_DESKTOP_EXPORT ? (
+                <Link href="/workspaces" className={styles.primaryButtonSmall}>
+                  Open workspaces<span aria-hidden="true">↗</span>
+                </Link>
+              ) : (
+                <>
+                  <a href="/download/linux" className={styles.primaryButtonSmall}>
+                    Download for Linux<span aria-hidden="true">↓</span>
+                  </a>
+                  <Link href="/download#linux" className={styles.textLinkMuted}>
+                    Checksum &amp; guide<span aria-hidden="true">→</span>
+                  </Link>
+                </>
+              )}
+            </div>
           </div>
 
-          <div className={styles.platform}>
-            <div>
+          <div className={styles.platformCard}>
+            <div className={styles.platformTop}>
               <h3>Windows</h3>
-              <p>Python Research Helper 1.2.0-preview.1 is published; signed desktop installer is in development.</p>
+              <span className={`${styles.platformStatus} ${styles.statusMuted}`}>
+                Helper 1.2.0-preview.1
+              </span>
+            </div>
+            <p>
+              Portable Python Research Helper is available to run local backtests from your
+              browser. The signed native desktop installer is in development.
+            </p>
+            <div className={styles.platformSpec}>
+              <span>Windows x64 portable zip · 170 MiB</span>
+              <span>Native installer pending signing</span>
+            </div>
+            <div className={styles.platformActions}>
               <Link href="/download#windows" className={styles.textLink}>
-                View Windows status<span aria-hidden="true">↗</span>
+                View Windows options<span aria-hidden="true">→</span>
               </Link>
             </div>
-            <span className={`${styles.platformStatus} ${styles.statusMuted}`}>Helper preview</span>
           </div>
         </div>
       </div>
@@ -143,23 +145,28 @@ export function EcosystemSection() {
 
 export function FinalCTA() {
   return (
-    <section data-public-reveal="content" className={`${styles.finalSection} ${styles.container}`} aria-labelledby="final-heading">
-      <p className={styles.eyebrow}>Start researching</p>
-      <h2 id="final-heading">Research, <em>with context.</em></h2>
-      <p>Follow the market. Test the rule. Keep the evidence.</p>
-      <div className={styles.actions}>
-        <Link href="/workspaces" className={styles.primaryButton}>
-          Open ZTerminal<span aria-hidden="true">↗</span>
-        </Link>
-        {!IS_DESKTOP_EXPORT ? (
-          <Link href="/download" className={styles.secondaryButton}>
-            Download Desktop Preview<span aria-hidden="true">↓</span>
+    <section className={styles.finalSection} aria-labelledby="final-heading">
+      <div className={styles.finalGlow} aria-hidden="true" />
+      <div className={styles.container}>
+        <p className={styles.eyebrow}>Start researching</p>
+        <h2 id="final-heading">
+          Research, <em>with context.</em>
+        </h2>
+        <p>Follow the market. Test the rule. Keep the evidence.</p>
+        <div className={styles.actions}>
+          <Link href="/workspaces" className={styles.primaryButton}>
+            Open ZTerminal<span aria-hidden="true">↗</span>
           </Link>
-        ) : (
-          <Link href="/docs" className={styles.textLink}>
-            Read the documentation<span aria-hidden="true">↗</span>
-          </Link>
-        )}
+          {!IS_DESKTOP_EXPORT ? (
+            <Link href="/download" className={styles.secondaryButton}>
+              Download Desktop Preview<span aria-hidden="true">↓</span>
+            </Link>
+          ) : (
+            <Link href="/docs" className={styles.textLink}>
+              Read the documentation<span aria-hidden="true">↗</span>
+            </Link>
+          )}
+        </div>
       </div>
     </section>
   );

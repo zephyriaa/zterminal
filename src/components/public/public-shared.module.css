@@ -1,4 +1,4 @@
-/* Shared public site navigation & footer — Graphite & silver chrome */
+/* Shared public site navigation & footer — Slate & Steel Blue chrome */
 
 .headerWrapper {
   position: sticky;
@@ -32,13 +32,13 @@
   width: 100%;
   max-width: 1240px;
   height: 54px;
-  border-radius: 10px;
+  border-radius: 12px;
   isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 0 12px 0 14px;
+  gap: 12px;
+  padding: 0 10px 0 8px;
 }
 
 .header::before {
@@ -48,26 +48,62 @@
   z-index: -1;
   pointer-events: none;
   border-radius: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(16, 18, 22, 0.78);
+  border: 1px solid rgba(154, 199, 229, 0.14);
+  background: rgba(16, 23, 29, 0.78);
   -webkit-backdrop-filter: blur(20px) saturate(140%);
   backdrop-filter: blur(20px) saturate(140%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 28px rgba(0, 0, 0, 0.36);
+  box-shadow: inset 0 1px 0 rgba(154, 199, 229, 0.12), 0 8px 30px rgba(4, 9, 14, 0.42);
   transition: background-color var(--public-fast) var(--public-standard),
     border-color var(--public-fast) var(--public-standard),
     box-shadow var(--public-fast) var(--public-standard);
 }
 
 .headerScrolled::before {
-  background: rgba(14, 16, 20, 0.92);
-  border-color: rgba(255, 255, 255, 0.15);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 12px 32px rgba(0, 0, 0, 0.5);
+  background: rgba(16, 23, 29, 0.92);
+  border-color: rgba(52, 75, 95, 0.92);
+  box-shadow: inset 0 1px 0 rgba(154, 199, 229, 0.14), 0 14px 36px rgba(4, 9, 14, 0.56);
 }
 
+/* Logo-only header home link (zero visible wordmark) */
+.headerBrand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-decoration: none;
+  transition: background-color var(--public-fast) var(--ease-out),
+    border-color var(--public-fast) var(--ease-out),
+    transform var(--public-instant) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .headerBrand:hover {
+    background: rgba(154, 199, 229, 0.08);
+    border-color: rgba(154, 199, 229, 0.16);
+  }
+}
+
+.headerBrand:active {
+  transform: scale(0.96);
+}
+
+.brandMarkLogo {
+  display: block;
+  width: 24px;
+  height: 21px;
+  object-fit: contain;
+}
+
+/* Footer brand lockup (retains mark + wordmark in footer only) */
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   color: var(--public-ink);
   text-decoration: none;
   font-family: var(--public-font-sans);
@@ -76,12 +112,6 @@
   letter-spacing: -0.01em;
   flex-shrink: 0;
   border-radius: 6px;
-  padding: 2px 4px 2px 0;
-  transition: opacity var(--public-fast) var(--public-ease);
-}
-
-.brand:hover {
-  opacity: 0.9;
 }
 
 .brandMarkFrame {
@@ -92,8 +122,8 @@
   height: 28px;
   border-radius: 6px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #101114;
+  border: 1px solid rgba(154, 199, 229, 0.18);
+  background: #10171d;
 }
 
 .brandMarkImage {
@@ -119,7 +149,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 20px;
+  gap: 16px;
   flex: 1;
 }
 
@@ -128,7 +158,7 @@
   align-items: center;
   gap: 4px;
   margin-right: auto;
-  margin-left: 20px;
+  margin-left: 8px;
 }
 
 .navLink {
@@ -137,24 +167,38 @@
   align-items: center;
   min-height: 36px;
   padding: 0 12px;
-  border-radius: 7px;
-  color: var(--public-copy);
+  border-radius: 8px;
+  color: var(--public-muted);
   font-family: var(--public-font-sans);
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
-  transition: color var(--public-fast) var(--public-ease),
-    background-color var(--public-fast) var(--public-ease);
+  transition: color var(--public-fast) var(--ease-out),
+    background-color var(--public-fast) var(--ease-out);
 }
 
-.navLink:hover {
-  color: var(--public-ink);
-  background: rgba(255, 255, 255, 0.06);
+@media (hover: hover) and (pointer: fine) {
+  .navLink:hover {
+    color: var(--public-ink);
+    background: rgba(154, 199, 229, 0.08);
+  }
 }
 
 .navLinkActive {
   color: var(--public-ink);
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--public-surface-raised);
+}
+
+.navLinkActive::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 5px;
+  height: 1.5px;
+  border-radius: 99px;
+  background: var(--public-accent);
+  opacity: 0.85;
 }
 
 .navActions {
@@ -168,10 +212,10 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 75, 95, 0.85);
   background: transparent;
   color: var(--public-copy);
   font-family: var(--public-font-sans);
@@ -179,15 +223,22 @@
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
-  transition: color var(--public-fast) var(--public-ease),
-    border-color var(--public-fast) var(--public-ease),
-    background-color var(--public-fast) var(--public-ease);
+  transition: color var(--public-fast) var(--ease-out),
+    border-color var(--public-fast) var(--ease-out),
+    background-color var(--public-fast) var(--ease-out),
+    transform var(--public-instant) var(--ease-out);
 }
 
-.accountCapsule:hover {
-  color: var(--public-ink);
-  border-color: rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.05);
+@media (hover: hover) and (pointer: fine) {
+  .accountCapsule:hover {
+    color: var(--public-ink);
+    border-color: rgba(154, 199, 229, 0.35);
+    background: rgba(35, 51, 65, 0.65);
+  }
+}
+
+.accountCapsule:active {
+  transform: scale(0.97);
 }
 
 .navCta {
@@ -195,30 +246,33 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 13px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: var(--public-silver);
-  color: var(--public-silver-ink);
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(154, 199, 229, 0.4);
+  background: var(--public-accent);
+  color: var(--public-accent-ink);
   font-family: var(--public-font-sans);
   font-size: 12.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color var(--public-fast) var(--public-ease),
-    transform var(--public-fast) var(--public-ease);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 16px rgba(4, 9, 14, 0.32);
+  transition: background-color var(--public-fast) var(--ease-out),
+    transform var(--public-instant) var(--ease-out);
 }
 
-.navCta:hover {
-  background: var(--public-silver-hover);
-  transform: translateY(-1px);
+@media (hover: hover) and (pointer: fine) {
+  .navCta:hover {
+    background: var(--public-accent-hover);
+    transform: translateY(-1px);
+  }
 }
 
 .navCta:active,
 .navCta[data-pressed="true"] {
-  transform: translateY(1px) scale(0.985);
+  transform: scale(0.97);
 }
 
 /* Mobile Toggle */
@@ -236,13 +290,13 @@
 }
 
 /* Focus rings inside header */
-.header :is(.brand, .navLink, .accountCapsule, .navCta, .menuButton):focus-visible {
-  outline: 2px solid var(--public-silver);
+.header :is(.headerBrand, .navLink, .accountCapsule, .navCta, .menuButton):focus-visible {
+  outline: 2px solid var(--public-focus);
   outline-offset: 2px;
 }
 
 /* ==========================================================================
-   FOOTER — Quiet Graphite Layout
+   FOOTER — Quiet Slate & Steel Blue Layout
    ========================================================================== */
 
 .footer {
@@ -326,16 +380,18 @@
   font-size: 13px;
   line-height: 1.5;
   text-decoration: none;
-  transition: color var(--public-fast) var(--public-ease);
+  transition: color var(--public-fast) var(--ease-out);
 }
 
-.footerColList a:hover {
-  color: var(--public-ink);
+@media (hover: hover) and (pointer: fine) {
+  .footerColList a:hover {
+    color: var(--public-accent);
+  }
 }
 
 .footerColList a:active {
   transform: translateY(1px);
-  opacity: 0.8;
+  opacity: 0.85;
 }
 
 .footerStaticItem {
@@ -393,7 +449,13 @@
 
 @media (max-width: 860px) {
   .header {
-    height: 50px;
+    height: 52px;
+    padding: 0 6px;
+  }
+
+  .headerBrand {
+    width: 44px;
+    height: 44px;
   }
 
   .menuButton {
@@ -401,14 +463,16 @@
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(154, 199, 229, 0.18);
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(35, 51, 65, 0.45);
     color: var(--public-ink);
     cursor: pointer;
+    transition: background-color var(--public-fast) var(--ease-out),
+      border-color var(--public-fast) var(--ease-out);
   }
 
   .menuButton span {
@@ -416,8 +480,8 @@
     width: 16px;
     height: 1.5px;
     background: currentColor;
-    transition: transform var(--public-fast) var(--public-ease),
-      opacity var(--public-fast) var(--public-ease);
+    transition: transform var(--public-fast) var(--ease-out),
+      opacity var(--public-fast) var(--ease-out);
   }
 
   .menuButton span:first-child {
@@ -444,17 +508,17 @@
     align-items: stretch;
     gap: 10px;
     padding: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 10px;
-    background: rgba(16, 18, 22, 0.98);
-    -webkit-backdrop-filter: blur(20px);
-    backdrop-filter: blur(20px);
-    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.65);
+    border: 1px solid var(--public-line);
+    border-radius: 12px;
+    background: rgba(16, 23, 29, 0.99);
+    -webkit-backdrop-filter: blur(22px);
+    backdrop-filter: blur(22px);
+    box-shadow: 0 22px 48px rgba(4, 9, 14, 0.72);
     opacity: 0;
     pointer-events: none;
     transform: translateY(-6px);
-    transition: opacity var(--public-fast) var(--public-ease),
-      transform var(--public-fast) var(--public-ease);
+    transition: opacity var(--public-fast) var(--ease-out),
+      transform var(--public-fast) var(--ease-out);
   }
 
   .navOpen {
@@ -477,12 +541,16 @@
     font-size: 14px;
   }
 
+  .navLinkActive::after {
+    display: none;
+  }
+
   .navActions {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
-    padding-top: 8px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 10px;
+    border-top: 1px solid var(--public-line-subtle);
   }
 
   .accountCapsule,
@@ -517,6 +585,7 @@
 @media (prefers-reduced-motion: reduce) {
   .nav,
   .navCta,
+  .headerBrand,
   .menuButton span {
     transition: none;
   }

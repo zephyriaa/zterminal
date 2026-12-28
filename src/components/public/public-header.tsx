@@ -75,19 +75,16 @@ export function PublicHeader({ overlay = false, hero = false }: { overlay?: bool
         className={`${styles.header} ${isScrolled ? styles.headerScrolled : ""}`}
         aria-label="Site navigation"
       >
-        <Link href="/" className={styles.brand} aria-label="ZTerminal home">
-          <span className={styles.brandMarkFrame}>
-            <Image
-              src="/brand/app-icon.svg"
-              alt="ZTerminal"
-              width={56}
-              height={56}
-              preload
-              unoptimized
-              className={styles.brandMarkImage}
-            />
-          </span>
-          <span>ZTerminal</span>
+        <Link href="/" className={styles.headerBrand} aria-label="ZTerminal home">
+          <Image
+            src="/brand/brandmark.svg"
+            alt=""
+            width={24}
+            height={21}
+            preload
+            unoptimized
+            className={styles.brandMarkLogo}
+          />
         </Link>
 
         <button

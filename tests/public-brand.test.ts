@@ -32,3 +32,11 @@ test("public brand keeps the official slogan, dual entry paths, and removes obso
     /mathematically proven alpha|institutional alpha|86\.4% historical win rate/i,
   );
 });
+
+test("public header renders only the official ZTerminal logo with an accessible homepage link", () => {
+  const header = read("src/components/public/public-header.tsx");
+  assert.match(header, /src="\/brand\/brandmark\.svg"/);
+  assert.match(header, /aria-label="ZTerminal home"/);
+  assert.doesNotMatch(header, /<span>ZTerminal<\/span>/);
+  assert.doesNotMatch(header, /<span>ZTERMINAL<\/span>/);
+});

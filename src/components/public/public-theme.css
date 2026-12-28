@@ -1,82 +1,91 @@
-/* Public site design system tokens — Graphite & silver palette, scoped to .publicScope */
+/* Public site design system tokens — Slate & Steel Blue brand palette, scoped to .publicScope */
 .publicScope {
-  /* Graphite Surfaces & Canvas */
-  --public-bg: #0b0c0e;
-  --public-bg-soft: #101216;
-  --public-surface: rgba(19, 21, 26, 0.88);
-  --public-surface-card: #13151a;
-  --public-surface-card-hover: #191c22;
-  --public-surface-raised: #1d2027;
-  --public-surface-inset: #0e1014;
-  --public-surface-header: #16181e;
+  /* Slate Surfaces & Canvas */
+  --public-bg: #10171d;
+  --public-bg-soft: #131c24;
+  --public-surface: rgba(24, 35, 45, 0.88);
+  --public-surface-card: #18232d;
+  --public-surface-card-hover: #1e2c38;
+  --public-surface-raised: #233341;
+  --public-surface-inset: #0c1217;
+  --public-surface-header: #141e27;
 
-  /* Neutral Glass Chrome */
-  --public-glass-bg: rgba(19, 21, 26, 0.82);
-  --public-glass-bg-hover: rgba(28, 31, 38, 0.92);
-  --public-glass-border: rgba(255, 255, 255, 0.12);
-  --public-glass-border-focus: rgba(245, 245, 247, 0.34);
-  --public-glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
-  --public-glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  /* Brand & Interactive Steel Blue Tokens */
+  --public-brand-blue: #538bb2;
+  --public-accent: #9ac7e5;
+  --public-accent-hover: #b4d7ee;
+  --public-accent-ink: #142532;
+  --public-focus: #a4cfe8;
 
-  /* Typography Colors (WCAG AA on #0b0c0e and #13151a) */
-  --public-ink: #f5f5f7;
-  --public-copy: #a8adb7;
-  --public-muted: #8a909c;
-  --public-subtle: #666c78;
+  /* Slate Glass Chrome */
+  --public-glass-bg: rgba(20, 30, 39, 0.82);
+  --public-glass-bg-hover: rgba(35, 51, 65, 0.92);
+  --public-glass-border: rgba(154, 199, 229, 0.16);
+  --public-glass-border-focus: rgba(164, 207, 232, 0.45);
+  --public-glass-highlight: inset 0 1px 0 0 rgba(154, 199, 229, 0.12);
+  --public-glass-shadow: 0 12px 36px rgba(4, 9, 14, 0.52);
 
-  /* Silver Control Tokens */
-  --public-silver: #eceef2;
-  --public-silver-hover: #ffffff;
-  --public-silver-ink: #0b0c0e;
+  /* Typography Colors (WCAG AA on #10171D and #18232D) */
+  --public-ink: #f1f5f9;
+  --public-copy: #c4d2de;
+  --public-muted: #a6b7c7;
+  --public-subtle: #788c9e;
 
-  /* Neutral Aliases (keeps legacy variable references strictly monochrome) */
-  --public-violet: #d8dce3;
-  --public-violet-dark: #a6acb8;
-  --public-violet-glow: rgba(255, 255, 255, 0.06);
-  --public-lilac: #c7ccd4;
-  --public-lilac-subtle: rgba(255, 255, 255, 0.06);
-  --public-lilac-badge-bg: rgba(255, 255, 255, 0.07);
-  --public-lilac-badge-border: rgba(255, 255, 255, 0.16);
+  /* Primary Control Aliases (inherits cleanly across /download, /docs, /research) */
+  --public-silver: var(--public-accent);
+  --public-silver-hover: var(--public-accent-hover);
+  --public-silver-ink: var(--public-accent-ink);
 
-  /* Semantic State Colors Only */
-  --public-cyan: #c7ccd4;
+  /* Legacy Variable Aliases mapped to Steel Blue */
+  --public-violet: #9ac7e5;
+  --public-violet-dark: #538bb2;
+  --public-violet-glow: rgba(83, 139, 178, 0.18);
+  --public-lilac: #9ac7e5;
+  --public-lilac-subtle: rgba(83, 139, 178, 0.1);
+  --public-lilac-badge-bg: rgba(83, 139, 178, 0.14);
+  --public-lilac-badge-border: rgba(154, 199, 229, 0.28);
+
+  /* Semantic Market & Status Colors (kept separate from brand blue) */
+  --public-cyan: #9ac7e5;
   --public-amber: #e2b86b;
   --public-amber-bg: rgba(226, 184, 107, 0.1);
-  --public-amber-border: rgba(226, 184, 107, 0.28);
+  --public-amber-border: rgba(226, 184, 107, 0.3);
   --public-green: #34d399;
   --public-red: #f87171;
 
-  /* Hairlines & Grid Rules */
-  --public-line: rgba(255, 255, 255, 0.11);
-  --public-line-soft: rgba(255, 255, 255, 0.07);
-  --public-line-subtle: rgba(255, 255, 255, 0.045);
-  --public-line-focus: rgba(245, 245, 247, 0.45);
+  /* Borders & Hairlines */
+  --public-line: #344b5f;
+  --public-line-soft: rgba(52, 75, 95, 0.65);
+  --public-line-subtle: rgba(52, 75, 95, 0.42);
+  --public-line-focus: rgba(164, 207, 232, 0.6);
 
   /* Layout, Spacing & Container */
   --public-gutter: clamp(20px, 5vw, 72px);
   --public-content: min(1240px, calc(100% - (var(--public-gutter) * 2)));
   --public-max-reading: 820px;
-  --public-header-height: 60px;
+  --public-header-height: 58px;
 
   /* Corner Radii */
-  --public-radius: 10px;
+  --public-radius: 12px;
   --public-radius-sm: 8px;
   --public-radius-xs: 6px;
 
   /* Depth & Layering */
-  --public-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.3);
-  --public-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+  --public-shadow-sm: 0 4px 16px rgba(4, 9, 14, 0.36);
+  --public-shadow: 0 28px 72px rgba(4, 9, 14, 0.58);
 
   /* Motion & Timing System Tokens */
   --public-instant: 140ms;
   --public-fast: 180ms;
-  --public-normal: 440ms;
+  --public-normal: 420ms;
   --public-slow: 600ms;
-  --public-hero-duration: 720ms;
-  --public-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --public-hero-duration: 680ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --public-ease: cubic-bezier(0.23, 1, 0.32, 1);
   --public-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --public-exit: cubic-bezier(0.4, 0, 1, 1);
-  --public-reveal-distance: 14px;
+  --public-reveal-distance: 12px;
 
   /* Shared Motion Canonical Aliases */
   --motion-instant: var(--public-instant);
@@ -84,12 +93,12 @@
   --motion-component: var(--public-normal);
   --motion-hero: var(--public-hero-duration);
   --motion-section: var(--public-slow);
-  --ease-entrance: var(--public-ease);
+  --ease-entrance: var(--ease-out);
   --ease-standard: var(--public-standard);
   --ease-exit: var(--public-exit);
   --distance-control: 2px;
-  --distance-card: 14px;
-  --distance-hero: 22px;
+  --distance-card: 12px;
+  --distance-hero: 18px;
 
   /* Fonts */
   --public-font-sans: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -112,51 +121,48 @@
 }
 
 .publicScope :where(a, button):focus-visible {
-  outline: 2px solid var(--public-silver);
+  outline: 2px solid var(--public-focus);
   outline-offset: 3px;
 }
 
 .publicScope ::selection {
-  background: rgba(236, 238, 242, 0.22);
-  color: #ffffff;
+  background: rgba(154, 199, 229, 0.24);
+  color: #f1f5f9;
 }
 
 .publicScope :is(a, button) {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
+
 .publicScope main :is(a, button)[data-pressed="true"],
 .publicScope footer a[data-pressed="true"] {
-  transform: translateY(1px) scale(0.985);
-  opacity: 0.9;
-}
-.publicScope [data-public-intro] {
-  animation: public-content-reveal var(--public-normal) var(--public-ease) both;
+  transform: scale(0.975);
+  opacity: 0.92;
 }
 
-/* Each section has one reveal idea; the observer never replays it. */
-@keyframes public-content-reveal {
-  from { opacity: 0; transform: translateY(var(--public-reveal-distance)); }
+/* Content stays immediately readable with no uniform scroll fade-in across sections. */
+.publicScope [data-public-intro] {
+  animation: public-intro-settle var(--public-normal) var(--ease-out) both;
+}
+
+@keyframes public-intro-settle {
+  from { opacity: 0.01; transform: translateY(10px); }
   to { opacity: 1; transform: none; }
 }
-@keyframes public-image-reveal {
-  from { opacity: 0; transform: translateY(var(--public-reveal-distance)) scale(0.994); clip-path: inset(0 0 3% 0 round 10px); }
-  to { opacity: 1; transform: none; clip-path: inset(0 round 10px); }
+
+.publicScope [data-public-reveal],
+.publicScope [data-reveal-item] {
+  opacity: 1;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .publicScope [data-public-reveal],
-  .publicScope [data-reveal-item] {
-    opacity: 1;
-  }
-}
+
 @media (max-width: 860px), (pointer: coarse) {
   .publicScope {
-    --public-normal: 340ms;
+    --public-normal: 320ms;
     --public-slow: 420ms;
-    --public-hero-duration: 500ms;
+    --public-hero-duration: 480ms;
     --public-reveal-distance: 8px;
   }
-  .publicScope [data-public-reveal] { --reveal-delay: 0s !important; --reveal-step: 0.04s !important; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -169,11 +175,19 @@
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+  .publicScope [data-public-intro],
   .publicScope [data-public-reveal],
-  .publicScope [data-reveal-item] { opacity: 1 !important; transform: none !important; clip-path: none !important; }
+  .publicScope [data-reveal-item] {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+    filter: none !important;
+  }
   .publicScope :is(a, button):is(:hover, :active),
   .publicScope :is(a, button)[data-pressed="true"],
-  .publicScope :is(a, button):hover > span { transform: none !important; }
+  .publicScope :is(a, button):hover > span {
+    transform: none !important;
+  }
 }
 
 /* Native anchors remain smooth without JavaScript. */
