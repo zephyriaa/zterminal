@@ -4,7 +4,7 @@ import { createStudy, searchIndicators, validateStudy } from "../src/lib/indicat
 test("indicator search supports aliases, categories and misspellings", () => {
   assert.ok(searchIndicators("sma").some(p => p.id === "sma20"));
   assert.ok(searchIndicators("bolinger").some(p => p.id === "bollinger20"));
-  assert.equal(searchIndicators("volatility").length, 2);
+  assert.equal(searchIndicators("volatility").length, 3);
   assert.equal(searchIndicators("unsupported stochastic").length, 0);
 });
 test("indicator instances have separate stable identity and validated settings", () => {
