@@ -58,6 +58,7 @@ export class ThrottledOrderBookBuffer {
     if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
       let lastTime = performance.now();
       const step = (time: number) => {
+        this.rafId = null;
         if (time - lastTime >= this.intervalMs) {
           lastTime = time;
           this.flush();
@@ -105,5 +106,62 @@ export class ThrottledOrderBookBuffer {
     this.stopLoop();
     this.listeners.clear();
     this.latestSnapshot = null;
+  }
+}
+
+/**
+ * Coalesces rapid non-L2 stream updates (quote, derivatives, liquidations) onto a
+ * fixed cadence (e.g. 50ms / 20Hz) so React state commits stay bounded.
+ */
+export class ThrottledValueBuffer<T> {
+  private pending: T | undefined;
+  private hasPending = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly intervalMs: number;
+  private readonly onFlush: (value: T) => void;
+  private readonly merge?: (previous: T | undefined, incoming: T) => T;
+
+  constructor(
+    intervalMs: number,
+    onFlush: (value: T) => void,
+    merge?: (previous: T | undefined, incoming: T) => T,
+  ) {
+    this.intervalMs = Math.max(1, Math.floor(intervalMs));
+    this.onFlush = onFlush;
+    this.merge = merge;
+  }
+
+  push(value: T): void {
+    this.pending = this.merge
+      ? this.merge(this.hasPending ? this.pending : undefined, value)
+      : value;
+    this.hasPending = true;
+    if (this.timer === null) {
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.flushNow();
+      }, this.intervalMs);
+    }
+  }
+
+  flushNow(): void {
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    if (!this.hasPending) return;
+    const value = this.pending as T;
+    this.pending = undefined;
+    this.hasPending = false;
+    this.onFlush(value);
+  }
+
+  destroy(): void {
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.pending = undefined;
+    this.hasPending = false;
   }
 }

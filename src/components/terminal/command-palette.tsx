@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/command";
 import { useCustomization, type PreferenceSection } from "@/stores/customization";
 import { useWorkspace } from "@/stores/workspace";
+import { useShallow } from "zustand/react/shallow";
 import { isTauriRuntime } from "@/lib/desktop/runtime";
 import { useContractCatalogue } from "@/hooks/use-contract-catalog";
 import { useWorkspaceDock, type DockPanelId } from "./docking/workspace-dock-controller";
@@ -42,7 +43,6 @@ export function CommandPalette() {
   const {
     commandOpen,
     setCommandOpen,
-    setView,
     setSymbol,
     symbol,
     timeframe,
@@ -51,7 +51,20 @@ export function CommandPalette() {
     workspaces,
     cloudWorkspaces,
     toggleSidebar,
-  } = useWorkspace();
+  } = useWorkspace(
+    useShallow(s => ({
+      commandOpen: s.commandOpen,
+      setCommandOpen: s.setCommandOpen,
+      setSymbol: s.setSymbol,
+      symbol: s.symbol,
+      timeframe: s.timeframe,
+      saveWorkspace: s.saveWorkspace,
+      loadWorkspace: s.loadWorkspace,
+      workspaces: s.workspaces,
+      cloudWorkspaces: s.cloudWorkspaces,
+      toggleSidebar: s.toggleSidebar,
+    })),
+  );
   const catalogue = useContractCatalogue();
 
 

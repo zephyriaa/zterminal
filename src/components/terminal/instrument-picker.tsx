@@ -5,6 +5,7 @@ import { Check, ChevronDown, DatabaseZap, Globe, Landmark, LineChart, Search, Sh
 import type { ContractMetadata, MarketProvider } from "@/lib/market/types";
 import { useAllCryptoCatalogues } from "@/hooks/use-contract-catalog";
 import { useWorkspace } from "@/stores/workspace";
+import { useShallow } from "zustand/react/shallow";
 import { cn } from "@/lib/utils";
 
 const RECENT_KEY = "zterminal.verified-recent-symbols.v3";
@@ -44,7 +45,16 @@ interface CryptoAssetGroup {
 }
 
 export function InstrumentPicker({ compact = false }: { compact?: boolean }) {
-  const { symbol, setSymbol, marketProvider, setMarketProvider, aggregated, setAggregated } = useWorkspace();
+  const { symbol, setSymbol, marketProvider, setMarketProvider, aggregated, setAggregated } = useWorkspace(
+    useShallow(s => ({
+      symbol: s.symbol,
+      setSymbol: s.setSymbol,
+      marketProvider: s.marketProvider,
+      setMarketProvider: s.setMarketProvider,
+      aggregated: s.aggregated,
+      setAggregated: s.setAggregated,
+    })),
+  );
   const { contracts, loading } = useAllCryptoCatalogues();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<AssetTab>("crypto");

@@ -1,5 +1,6 @@
 import type { DepthLevel, DerivativesEvent, TradeEvent } from "./types";
 import { tradeNotional } from "./trade-units";
+import { computeOrderFlowNative, isTauriRuntime } from "@/lib/desktop/runtime";
 
 /** Every UI metric and event produced by this module should disclose this identifier. */
 export const ORDER_FLOW_CALCULATION_VERSION = "p0.1.1";
@@ -207,6 +208,43 @@ export function calculateCVD(trades: readonly TradeEvent[], bucketMs = 1_000, st
     value += bucket.delta;
     return { ...bucket, value };
   });
+}
+
+export async function calculateCVDAsync(
+  trades: readonly TradeEvent[],
+  bucketMs = 1_000,
+  startValue = 0,
+): Promise<CVDPoint[]> {
+  validateObservedTrades(trades);
+  if (isTauriRuntime() && trades.length >= 64) {
+    try {
+      const windowMs = Math.max(1, Math.floor(bucketMs));
+      const ordered = chronological(trades);
+      const native = await computeOrderFlowNative({
+        trades: ordered.map(trade => ({
+          price: trade.price,
+          qty: trade.quantity,
+          isBuyerMaker: trade.side === "sell",
+          tsMs: trade.timestamp,
+        })),
+        bucketMs: windowMs,
+      });
+      if (native) {
+        return native.cvdSeries.map(point => ({
+          timestamp: point.timestamp,
+          endTimestamp: point.endTimestamp,
+          buyVolume: point.buyVolume,
+          sellVolume: point.sellVolume,
+          delta: point.delta,
+          tradeCount: point.tradeCount,
+          value: point.value + startValue,
+        }));
+      }
+    } catch {
+      /* Fallback to JS calculation */
+    }
+  }
+  return calculateCVD(trades, bucketMs, startValue);
 }
 
 /**

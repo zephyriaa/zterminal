@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   ExternalLink,
@@ -8,6 +8,7 @@ import {
   Search,
 } from "lucide-react";
 import { useWorkspace, type ChartTimezone } from "@/stores/workspace";
+import { useShallow } from "zustand/react/shallow";
 import { Pill } from "@/components/terminal/primitives";
 import { cn } from "@/lib/utils";
 import type {
@@ -27,8 +28,27 @@ import { IS_DESKTOP_EXPORT, fetchLocalEconomicCalendar, isTauriRuntime, openExte
 
 const CURRENCIES = ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF"] as const;
 
+const NextEventCountdown = memo(function NextEventCountdown({ events }: { events: EconomicCalendarEvent[] }) {
+  const [nowMs, setNowMs] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const nextEvent = useMemo(() => getNextUpcomingEvent(events, nowMs), [events, nowMs]);
+  if (!nextEvent) return null;
+  return (
+    <div className="hidden md:flex items-center gap-1.5 rounded-[4px] border hairline bg-surface px-2 py-0.5 text-[10px]">
+      <span className="text-muted-foreground uppercase tracking-widest text-[9px]">Next:</span>
+      <span className="font-mono-num font-semibold text-foreground">{nextEvent.event.currency} {nextEvent.event.title.slice(0, 24)}</span>
+      <span className="font-mono-num text-mdata font-medium">in {nextEvent.countdownText}</span>
+    </div>
+  );
+});
+
 export function EconomicCalendarTable() {
-  const { timezone, setTimezone } = useWorkspace();
+  const { timezone, setTimezone } = useWorkspace(
+    useShallow(s => ({ timezone: s.timezone, setTimezone: s.setTimezone })),
+  );
 
   const [datePreset, setDatePreset] = useState<DateFilterPreset>("this-week");
   const [selectedCurrencies, setSelectedCurrencies] = useState<string[]>([]);
@@ -43,11 +63,11 @@ export function EconomicCalendarTable() {
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [isStale, setIsStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState(Date.now());
+  const [minuteTick, setMinuteTick] = useState(() => Math.floor(Date.now() / 60_000));
 
-  // Clock tick for next-event countdown and local date matching
+  // Refresh date grouping at 60s cadence rather than re-rendering the entire table at 1Hz
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    const timer = setInterval(() => setMinuteTick(Math.floor(Date.now() / 60_000)), 60_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -173,13 +193,8 @@ export function EconomicCalendarTable() {
 
   // Group events by local date in selected timezone
   const dateGroups = useMemo(() => {
-    return groupEventsByLocalDate(filteredEvents, timezone, nowMs);
-  }, [filteredEvents, timezone, nowMs]);
-
-  // Next high-impact countdown
-  const nextEvent = useMemo(() => {
-    return getNextUpcomingEvent(events, nowMs);
-  }, [events, nowMs]);
+    return groupEventsByLocalDate(filteredEvents, timezone, minuteTick * 60_000);
+  }, [filteredEvents, timezone, minuteTick]);
 
   return (
     <div className="flex h-full flex-col bg-background text-foreground font-sans select-none overflow-hidden">
@@ -188,13 +203,7 @@ export function EconomicCalendarTable() {
         <div className="flex items-center gap-2">
           <CalendarDays className="h-3.5 w-3.5 text-mdata" />
           <span className="font-semibold uppercase tracking-wider text-foreground">Economic Calendar</span>
-          {nextEvent && (
-            <div className="hidden md:flex items-center gap-1.5 rounded-[4px] border hairline bg-surface px-2 py-0.5 text-[10px]">
-              <span className="text-muted-foreground uppercase tracking-widest text-[9px]">Next:</span>
-              <span className="font-mono-num font-semibold text-foreground">{nextEvent.event.currency} {nextEvent.event.title.slice(0, 24)}</span>
-              <span className="font-mono-num text-mdata font-medium">in {nextEvent.countdownText}</span>
-            </div>
-          )}
+          <NextEventCountdown events={events} />
         </div>
 
         <div className="flex items-center gap-2">

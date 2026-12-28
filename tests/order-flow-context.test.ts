@@ -4,7 +4,7 @@ import { appendObservedDepth, buildOrderFlowContext, DEFAULT_ORDER_FLOW_SETTINGS
 import type { DepthEvent, TradeEvent } from "../src/lib/market/types";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DepthHeatmap, OrderFlowContext } from "../src/components/terminal/docking/order-flow-context";
+import { DepthHeatmap, OrderFlowContext, buildDepthHeatmapModel } from "../src/components/terminal/docking/order-flow-context";
 import type { MarketStream } from "../src/hooks/use-market-stream";
 import { getContract } from "../src/lib/market/contracts";
 import { CHART_OVERLAY_SCHEMA_VERSION } from "../src/lib/chart/overlays/contracts";
@@ -71,10 +71,16 @@ test("the real context renderer exposes each layer and withholds outputs when qu
   assert.ok(!gapped.includes("Observed order-flow outputs")); assert.ok(gapped.includes("Dependent outputs are withheld"));
   const hidden = renderToStaticMarkup(createElement(OrderFlowContext, { ...props, visible: false })); assert.ok(!hidden.includes("Observed order-flow outputs"));
 });
-test("heatmap SVG has one cell per actual retained level and never invents columns between frames", () => {
+test("heatmap canvas and model have one cell per actual retained level and never invent columns between frames", () => {
   const frames = appendObservedDepth(appendObservedDepth([], depth), { ...depth, sequence: 12, timestamp: 5000 });
   const html = renderToStaticMarkup(createElement(DepthHeatmap, { frames }));
-  assert.equal((html.match(/<rect /g) ?? []).length, 4); assert.ok(html.includes('x="55"')); assert.ok(html.includes('x="490"'));
+  assert.ok(html.includes("<canvas"), "DepthHeatmap must render a <canvas>");
+  assert.ok(html.includes('role="img"'), "DepthHeatmap canvas must expose role=\"img\"");
+  const model = buildDepthHeatmapModel(frames);
+  assert.ok(model);
+  assert.equal(model.cells.length, 4);
+  assert.equal(Math.min(...model.cells.map(c => c.x)), 55);
+  assert.equal(Math.max(...model.cells.map(c => c.x)), 490);
 });
 test("settings roundtrip through the canonical document and never persist live trade/book payloads", () => {
   const instrument = { provider: "binance" as const, exchange: "BINANCE" as const, product: "perpetual" as const, nativeSymbol: "BTCUSDT" };
@@ -91,4 +97,87 @@ test("settings roundtrip through the canonical document and never persist live t
   store.setOverlay(first, overlay); assert.equal(useChartDocuments.getState().documents[other].overlays.length, 0); assert.equal(useChartDocuments.getState().documents[secondary].overlays.length, 0);
   store.setOverlay(first, { ...overlay, visible: false }); assert.equal(useChartDocuments.getState().documents[first].overlays[0].visible, false);
   store.removeOverlay(first, overlay.id); assert.equal(useChartDocuments.getState().documents[first].overlays.length, 0);
+});
+
+test("buildDepthHeatmapModel filters non-finite and non-positive frames/levels without NaN poisoning", () => {
+  assert.equal(
+    buildDepthHeatmapModel([
+      {
+        type: "depth",
+        provider: "binance",
+        environment: "live",
+        exchange: "BINANCE",
+        symbol: "BTCUSDT",
+        timestamp: NaN,
+        sequence: 1,
+        levels: [{ side: "buy", price: 100, size: 5 }],
+      },
+      {
+        type: "depth",
+        provider: "binance",
+        environment: "live",
+        exchange: "BINANCE",
+        symbol: "BTCUSDT",
+        timestamp: 2000,
+        sequence: 2,
+        levels: [
+          { side: "buy", price: NaN, size: 10 },
+          { side: "sell", price: 101, size: Infinity },
+          { side: "buy", price: -50, size: 4 },
+          { side: "sell", price: 102, size: 0 },
+        ],
+      },
+    ]),
+    null,
+  );
+
+  const mixed = buildDepthHeatmapModel([
+    {
+      type: "depth",
+      provider: "binance",
+      environment: "live",
+      exchange: "BINANCE",
+      symbol: "BTCUSDT",
+      timestamp: 1000,
+      sequence: 1,
+      levels: [
+        { side: "buy", price: NaN, size: 10 },
+        { side: "sell", price: 101, size: Infinity },
+        { side: "buy", price: 100, size: 5 },
+      ],
+    },
+    {
+      type: "depth",
+      provider: "binance",
+      environment: "live",
+      exchange: "BINANCE",
+      symbol: "BTCUSDT",
+      timestamp: NaN,
+      sequence: 2,
+      levels: [{ side: "sell", price: 103, size: 10 }],
+    },
+    {
+      type: "depth",
+      provider: "binance",
+      environment: "live",
+      exchange: "BINANCE",
+      symbol: "BTCUSDT",
+      timestamp: 3000,
+      sequence: 3,
+      levels: [{ side: "sell", price: 102, size: 10 }],
+    },
+  ]);
+
+  assert.ok(mixed);
+  assert.equal(mixed.low, 100);
+  assert.equal(mixed.high, 102);
+  assert.equal(mixed.maximum, 10);
+  assert.equal(mixed.first, 1000);
+  assert.equal(mixed.last, 3000);
+  assert.equal(mixed.cells.length, 2);
+  for (const cell of mixed.cells) {
+    assert.ok(Number.isFinite(cell.x), "cell.x must be finite");
+    assert.ok(Number.isFinite(cell.y), "cell.y must be finite");
+    assert.ok(Number.isFinite(cell.alpha) && cell.alpha >= 0 && cell.alpha <= 1, "cell.alpha must be in [0, 1]");
+  }
 });

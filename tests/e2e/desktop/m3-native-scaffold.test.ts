@@ -21,7 +21,9 @@ test("Worker M3 - System Tray: tray.rs implementation, menu structure, and event
 
   // Verify menu items
   assert.ok(trayCode.includes('"Show / Focus ZTerminal"'), "Menu must contain 'Show / Focus ZTerminal'");
-  assert.ok(trayCode.includes('"Market Feeds Status"'), "Menu must contain 'Market Feeds Status'");
+  assert.ok(trayCode.includes("MENU_MARKET_STATUS"), "Menu must define MENU_MARKET_STATUS");
+  assert.ok(trayCode.includes("format_market_status"), "Menu must format live status via format_market_status");
+  assert.ok(trayCode.includes("Market Feeds:"), "Menu status label must start with 'Market Feeds:'");
   assert.ok(trayCode.includes("PredefinedMenuItem::separator"), "Menu must contain a separator");
   assert.ok(trayCode.includes('"Quit"'), "Menu must contain 'Quit'");
 
@@ -53,7 +55,10 @@ test("Worker M3 - IPC Commands: commands.rs implements full contract", () => {
   assert.ok(code.includes("pub fn close_window"), "commands.rs must export close_window");
 
   // Dashboard and sync commands
-  assert.ok(code.includes("pub fn fetch_dashboard_data"), "commands.rs must export fetch_dashboard_data");
+  assert.ok(
+    /pub\s+(?:async\s+)?fn\s+fetch_dashboard_data\b/.test(code),
+    "commands.rs must export fetch_dashboard_data"
+  );
   assert.ok(code.includes("pub fn trigger_sync"), "commands.rs must export trigger_sync");
 
   // Streaming market data command
@@ -70,10 +75,14 @@ test("Worker M3 - IPC Commands: commands.rs implements full contract", () => {
     "load_scene",
   ]) {
     assert.ok(
-      code.includes(`pub fn ${legacyCmd}`),
+      new RegExp(`pub\\s+(?:async\\s+)?fn\\s+${legacyCmd}\\b`).test(code),
       `commands.rs must retain backward-compatible command ${legacyCmd}`
     );
   }
+  assert.ok(
+    code.includes("run_store_blocking") && code.includes("spawn_blocking"),
+    "commands.rs must offload SQLite store work via spawn_blocking"
+  );
 
   // Security: local window origin check preserved
   assert.ok(code.includes("fn local_window"), "commands.rs must retain local_window security check");

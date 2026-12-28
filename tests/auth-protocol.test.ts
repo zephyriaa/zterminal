@@ -1,14 +1,27 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { randomUUID, createHash } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 // Test the installed Auth.js protocol, not a substitute session implementation.
 import { AuthHandler, type RequestInternal } from "../node_modules/next-auth/core/index";
-import { authOptions } from "../src/lib/auth";
-import { db } from "../src/lib/db";
 import type { NextAuthOptions } from "next-auth";
 import { sessionAvailabilityProbe } from "../src/lib/auth-session";
+import { createIsolatedTestDb, type IsolatedTestDb } from "./helpers/test-db";
+
+let testDb: IsolatedTestDb;
+let authOptions: typeof import("../src/lib/auth").authOptions;
+let db: typeof import("../src/lib/db").db;
+
+before(async () => {
+  testDb = await createIsolatedTestDb("zt-auth-protocol-");
+  ({ authOptions } = await import("../src/lib/auth"));
+  ({ db } = await import("../src/lib/db"));
+});
+
+after(async () => {
+  await testDb?.cleanup(() => db?.$disconnect());
+});
 
 test("Auth.js session initialization, restoration, invalid/expired sessions and CSRF-protected logout", async () => {
   const user = await db.user.create({ data: { email: `${randomUUID()}@zterminal.test` } });
@@ -110,7 +123,11 @@ test("OAuth protocol round-trip enforces state/PKCE, reuses users and rejects re
     const denied = await run({ action: "callback", providerId: "google", query: { error: "access_denied" } });
     assert.ok(denied.redirect?.includes("error="), denied.redirect ?? "Missing provider error redirect");
   } finally {
-    await db.user.deleteMany({ where: { email: { in: [email, currentEmail] } } });
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    try {
+      await db.user.deleteMany({ where: { email: { in: [email, currentEmail] } } });
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
   }
 });

@@ -1,5 +1,12 @@
-import { fetchDeribitGexNative, isTauriRuntime } from "@/lib/desktop/runtime";
+import {
+  fetchAndComputeDeribitGexNative,
+  fetchDeribitGexNative,
+  isTauriRuntime,
+  type DeribitGexProfileNative,
+} from "@/lib/desktop/runtime";
 import type {
+  DealerConvention,
+  GexProfile,
   ParsedOptionContract,
   RawDeribitOptionSummary,
 } from "./types";
@@ -156,4 +163,48 @@ export async function fetchDeribitOptionsChain(
   throw directFailure instanceof Error
     ? directFailure
     : new Error(String(directFailure ?? "Failed to fetch Deribit options chain"));
+}
+
+export function mapNativeGexProfile(native: DeribitGexProfileNative): GexProfile {
+  const underlying = native.currency.toUpperCase() === "ETH" ? "ETH" : "BTC";
+  return {
+    underlying,
+    indexPrice: native.spotPrice,
+    gammaFlip: native.gammaFlipPrice,
+    totalCallGex: native.totalCallGex,
+    totalPutGex: native.totalPutGex,
+    netGex: native.totalNetGex,
+    totalGrossGamma: native.totalGrossGamma,
+    callOiWall: native.callWallStrike,
+    putOiWall: native.putWallStrike,
+    timestamp: native.fetchedAtMs,
+    isEstimate: true,
+    dealerConvention: native.dealerConvention,
+    health: native.strikes.length > 0 ? "LIVE" : "UNAVAILABLE",
+    strikes: native.strikes.map(s => ({
+      strike: s.strike,
+      callGex: s.callGex,
+      putGex: s.putGex,
+      netGex: s.netGex,
+      grossGamma: s.callGex + s.putGex,
+      callOI: s.callOi,
+      putOI: s.putOi,
+      callVolume: 0,
+      putVolume: 0,
+    })),
+  };
+}
+
+export async function fetchNativeGexProfile(
+  currency: "BTC" | "ETH",
+  convention: DealerConvention = "DEALER_LONG_CALLS_SHORT_PUTS",
+  maxDteDays?: number,
+): Promise<GexProfile | null> {
+  if (!isTauriRuntime()) return null;
+  const native = await fetchAndComputeDeribitGexNative({
+    currency,
+    convention,
+    ...(maxDteDays !== undefined ? { maxDteDays } : {}),
+  });
+  return native ? mapNativeGexProfile(native) : null;
 }

@@ -11,6 +11,7 @@ import {
   type ChartIndicators,
 } from "./terminal-chart";
 import { useWorkspace } from "@/stores/workspace";
+import { useShallow } from "zustand/react/shallow";
 import { useResearch } from "@/stores/research";
 import { intervalMs } from "@/lib/local-research/dataset";
 import type { TradeMarker } from "./terminal-chart";
@@ -34,7 +35,18 @@ function formatPrice(value: number | undefined | null, tick: number) {
 }
 
 export function ReferenceChartWorkspace() {
-  const { activeWorkspaceId, symbol, timeframe, setTimeframe, timezone, setMarketProvider, aggregated, setAggregated } = useWorkspace();
+  const { activeWorkspaceId, symbol, timeframe, setTimeframe, timezone, setMarketProvider, aggregated, setAggregated } = useWorkspace(
+    useShallow(s => ({
+      activeWorkspaceId: s.activeWorkspaceId,
+      symbol: s.symbol,
+      timeframe: s.timeframe,
+      setTimeframe: s.setTimeframe,
+      timezone: s.timezone,
+      setMarketProvider: s.setMarketProvider,
+      aggregated: s.aggregated,
+      setAggregated: s.setAggregated,
+    })),
+  );
   const archivedChart = useResearch(s => s.chartResult);
   const selectedTrade = useResearch(s => s.selectedTrade);
   const pythonEvaluations = useResearch(s => s.indicatorResults);

@@ -1,11 +1,24 @@
-import test from "node:test";
+import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { authOptions } from "../src/lib/auth";
-import { db } from "../src/lib/db";
 import { safeAuthRedirect, isSameOriginMutation, authErrorMessage } from "../src/lib/auth-policy";
 import { resolveAuthRuntime } from "../src/lib/auth-runtime";
 import { readVerifiedSession, sessionAvailabilityProbe } from "../src/lib/auth-session";
+import { createIsolatedTestDb, type IsolatedTestDb } from "./helpers/test-db";
+
+let testDb: IsolatedTestDb;
+let authOptions: typeof import("../src/lib/auth").authOptions;
+let db: typeof import("../src/lib/db").db;
+
+before(async () => {
+  testDb = await createIsolatedTestDb("zt-auth-lifecycle-");
+  ({ authOptions } = await import("../src/lib/auth"));
+  ({ db } = await import("../src/lib/db"));
+});
+
+after(async () => {
+  await testDb?.cleanup(() => db?.$disconnect());
+});
 
 test("auth redirects reject external origins, scheme-relative URLs and credentials", () => {
   for (const input of ["https://evil.test", "//evil.test", "javascript:alert(1)", "https://user:pass@zterminal.test/terminal"]) assert.equal(safeAuthRedirect(input, "https://zterminal.test"), "https://zterminal.test/workspaces");

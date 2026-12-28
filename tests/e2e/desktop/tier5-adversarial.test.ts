@@ -150,11 +150,20 @@ test("Adversarial R3.2: IPC stream_market_data provider normalization & rejectio
     assert.ok(commandsCode.includes(`"${p}"`), `Supported provider ${p} must be present`);
   }
 
-  // Verify that provider is lowercased and symbol is uppercased
-  assert.ok(commandsCode.includes("provider.to_lowercase()"));
+  // Verify that venue/provider is lowercased and symbol is uppercased
+  assert.ok(commandsCode.includes(".or(provider)"), "Must support venue fallback to provider");
+  assert.ok(
+    commandsCode.includes("selected_venue.trim().to_lowercase()") ||
+      commandsCode.includes("provider.to_lowercase()"),
+    "Must normalize provider/venue to lowercase"
+  );
   assert.ok(commandsCode.includes("symbol.to_uppercase()"));
   assert.ok(commandsCode.includes("symbol.trim().is_empty()"));
-  assert.ok(commandsCode.includes("provider.trim().is_empty()"));
+  assert.ok(
+    commandsCode.includes("selected_venue.trim().is_empty()") ||
+      commandsCode.includes("provider.trim().is_empty()"),
+    "Must reject empty provider/venue"
+  );
 });
 
 test("Adversarial R3.3: Window geometry clamping & dimension contract consistency", () => {

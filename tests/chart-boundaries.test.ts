@@ -5,6 +5,8 @@ import vm from "node:vm";
 import ts from "typescript";
 import { useMultiChart } from "../src/stores/multi-chart";
 import { TIMEFRAME_SECONDS } from "../src/lib/market/types";
+import { buildSeriesRenderMeta, classifySeriesDelta, getPendingIndicatorCatchupSlices } from "../src/lib/chart/streaming-delta";
+import { evaluateIndicator, evaluateIndicatorTail, evaluateIndicatorsAsync } from "../src/lib/chart/indicators/evaluators";
 
 // Execute the affected real callbacks with renderer/DOM spies; this is not a browser mount.
 const source = readFileSync(new URL("../src/components/terminal/terminal-chart.tsx", import.meta.url), "utf8");
@@ -48,6 +50,8 @@ test("empty history clears old rendered price, volume and studies", () => {
   vm.runInNewContext(callback("const timeData", true), {
     chartRef: { current: {} }, seriesRef: { current: { setData: (data: unknown[]) => { assert.equal(data.length, 0); cleared.push("price"); } } },
     volumeSeriesRef: { current: { setData: () => cleared.push("volume") } }, indicatorSeriesRef: { current: new Map([["old", { setData: () => cleared.push("study") }]]) },
+    seriesMetaRef: { current: null }, indicatorEpochRef: { current: 0 },
+    pendingIndicatorResetRef: { current: null }, latestBarsRef: { current: [] }, unmountedRef: { current: false },
     availableBars: [], setStudyWarnings() {},
   })();
   assert.deepEqual(cleared.sort(), ["price", "study", "volume"]);
@@ -58,6 +62,8 @@ test("empty-history cleanup preserves an already empty warning state without ano
   let next: unknown;
   vm.runInNewContext(callback("const timeData", true), {
     chartRef: { current: {} }, seriesRef: { current: { setData() {} } }, volumeSeriesRef: { current: null }, indicatorSeriesRef: { current: new Map() }, availableBars: [],
+    seriesMetaRef: { current: null }, indicatorEpochRef: { current: 0 },
+    pendingIndicatorResetRef: { current: null }, latestBarsRef: { current: [] }, unmountedRef: { current: false },
     setStudyWarnings: (update: string[] | ((current: string[]) => string[])) => { next = typeof update === "function" ? update(previous) : update; },
   })();
   assert.equal(next, previous);
@@ -116,7 +122,13 @@ test("all four series types and seven timeframes receive their own input OHLCV",
     vm.runInNewContext(feed, {
       chartRef: { current: {} }, seriesRef: { current: { setData: (value: typeof prices) => { prices = JSON.parse(JSON.stringify(value)); } } },
       volumeSeriesRef: { current: { setData: (value: typeof volumes) => { volumes = JSON.parse(JSON.stringify(value)); } } },
-      availableBars: bars, chartType, timeframe, timezone: "UTC", indicators: { volume: true }, indicatorInstances: [], indicatorSeriesRef: { current: new Map() }, settings: { candleUpColor: "#00ff00", candleDownColor: "#ff0000" }, pageViewRef: { current: null }, setStudyWarnings() {},
+      availableBars: bars, chartType, timeframe, timezone: "UTC", historyKey: `binance:BTCUSDT:${timeframe}`,
+      indicators: { volume: true }, indicatorInstances: [], pythonBindings: [], indicatorSeriesRef: { current: new Map() },
+      seriesMetaRef: { current: null }, indicatorEpochRef: { current: 0 },
+      pendingIndicatorResetRef: { current: null }, latestBarsRef: { current: [] }, unmountedRef: { current: false },
+      classifySeriesDelta, buildSeriesRenderMeta, getPendingIndicatorCatchupSlices, evaluateIndicator, evaluateIndicatorTail, evaluateIndicatorsAsync,
+      isTauriRuntime: () => false,
+      settings: { candleUpColor: "#00ff00", candleDownColor: "#ff0000" }, pageViewRef: { current: null }, setStudyWarnings() {},
     })();
     assert.deepEqual(prices.map(p => p.time), bars.map(b => b.t / 1000));
     assert.deepEqual(prices.map(p => p.close ?? p.value), bars.map(b => b.c));
@@ -131,4 +143,88 @@ test("replay latest-bar readout follows the visible prefix and clears stale cros
   vm.runInNewContext(callback("onLatestBar?.(", true), { bars, availableBars: bars.slice(0, 1), onLatestBar: (value: unknown) => { latest = value; } })();
   vm.runInNewContext(callback("onCrosshair?.(null)", true), { onCrosshair: (value: unknown) => { crosshair = value; } })();
   assert.equal(latest, bars[0]); assert.equal(crosshair, null);
+});
+
+test("async Tauri indicator reset does not overwrite concurrent live update/append ticks or update unpopulated series", async () => {
+  const { createStudy } = await import("../src/lib/indicator-library");
+  const feed = callback("const timeData", true);
+  const study = createStudy("sma20", "sma-1");
+  study.inputs.length = 2;
+
+  const baseBars = [
+    { t: 1_728_000_000_000, o: 10, h: 10, l: 10, c: 10, v: 1 },
+    { t: 1_728_000_060_000, o: 20, h: 20, l: 20, c: 20, v: 1 },
+  ];
+  const updatedBars = [
+    baseBars[0],
+    { t: 1_728_000_060_000, o: 20, h: 30, l: 20, c: 30, v: 2 },
+  ];
+
+  const studySeriesCalls: Array<{ op: "setData" | "update"; data: unknown }> = [];
+  const studySeries = {
+    applyOptions() {},
+    moveToPane() {},
+    setData(data: unknown) { studySeriesCalls.push({ op: "setData", data }); },
+    update(data: unknown) { studySeriesCalls.push({ op: "update", data }); },
+  };
+  const indicatorSeriesRef = { current: new Map([["sma-1:value", studySeries]]) };
+  const seriesMetaRef = { current: null };
+  const indicatorEpochRef = { current: 0 };
+  const pendingIndicatorResetRef = { current: null };
+  const latestBarsRef = { current: [] as typeof baseBars };
+  const unmountedRef = { current: false };
+
+  let resolveAsync!: (val: Map<string, Array<{ id: string; values: (number | null)[] }>>) => void;
+  const asyncPromise = new Promise<Map<string, Array<{ id: string; values: (number | null)[] }>>>(r => { resolveAsync = r; });
+
+  const makeCtx = (bars: typeof baseBars) => ({
+    chartRef: { current: { addSeries: () => studySeries, removeSeries() {} } },
+    seriesRef: { current: { setData() {}, update() {} } },
+    volumeSeriesRef: { current: null },
+    availableBars: bars,
+    chartType: "candles",
+    timeframe: "1m",
+    timezone: "UTC",
+    historyKey: "binance:BTCUSDT:1m",
+    indicators: { volume: false },
+    indicatorInstances: [study],
+    pythonBindings: [],
+    indicatorSeriesRef,
+    seriesMetaRef,
+    indicatorEpochRef,
+    pendingIndicatorResetRef,
+    latestBarsRef,
+    unmountedRef,
+    classifySeriesDelta,
+    buildSeriesRenderMeta,
+    getPendingIndicatorCatchupSlices,
+    evaluateIndicator,
+    evaluateIndicatorTail,
+    evaluateIndicatorsAsync: () => asyncPromise,
+    isTauriRuntime: () => true,
+    settings: { candleUpColor: "#00ff00", candleDownColor: "#ff0000" },
+    pageViewRef: { current: null },
+    setStudyWarnings() {},
+    LineStyle: { Solid: 0, Dashed: 2, Dotted: 1 },
+    HistogramSeries: "Histogram",
+    AreaSeries: "Area",
+    LineSeries: "Line",
+  });
+
+  // 1. Trigger initial reset (starts in-flight evaluateIndicatorsAsync)
+  vm.runInNewContext(feed, makeCtx(baseBars))();
+  assert.equal(studySeriesCalls.length, 0, "Series not populated yet");
+
+  // 2. Concurrent live tick ("update") arrives while IPC is in flight
+  vm.runInNewContext(feed, makeCtx(updatedBars))();
+  assert.equal(studySeriesCalls.length, 0, "evaluateIndicatorTail must NOT call update() on unpopulated series");
+
+  // 3. Async IPC resolves with pre-tick SMA(2) values [null, 15]
+  resolveAsync(new Map([["sma-1", [{ id: "value", values: [null, 15] }]]]));
+  await new Promise(resolve => setTimeout(resolve, 10));
+
+  assert.equal(studySeriesCalls.length, 2);
+  assert.equal(studySeriesCalls[0].op, "setData");
+  assert.equal(studySeriesCalls[1].op, "update");
+  assert.equal((studySeriesCalls[1].data as { value: number }).value, 20, "Catch-up tail update must reflect post-tick SMA (10+30)/2 = 20");
 });

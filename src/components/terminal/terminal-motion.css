@@ -86,7 +86,10 @@ body[data-terminal="true"] :is(
 .zt-reduce-motion body[data-terminal="true"] *::after,
 body[data-terminal="true"].zt-reduce-motion *,
 body[data-terminal="true"].zt-reduce-motion *::before,
-body[data-terminal="true"].zt-reduce-motion *::after {
+body[data-terminal="true"].zt-reduce-motion *::after,
+body[data-terminal="true"][data-terminal-motion="reduced"] *,
+body[data-terminal="true"][data-terminal-motion="reduced"] *::before,
+body[data-terminal="true"][data-terminal-motion="reduced"] *::after {
   animation: none !important;
   transition: none !important;
   scroll-behavior: auto !important;

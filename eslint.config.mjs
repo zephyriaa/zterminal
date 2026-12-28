@@ -52,7 +52,31 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "@typescript-eslint/no-require-imports": "off",
   },
 }, {
-  ignores: ["node_modules/**", "public/vendor/monaco-*/**", ".next/**", ".open-next/**", ".wrangler/**", "artifacts/**", "out/**", "build/**", "desktop/dist/**", "src-tauri/target/**", "src-tauri/gen/**", "packages/zterminal-research-wasm/**", "next-env.d.ts", "examples/**", "skills"]
+  ignores: [
+    "**/node_modules/**",
+    "public/vendor/monaco-*/**",
+    ".next/**",
+    ".open-next/**",
+    ".wrangler/**",
+    "artifacts/**",
+    "out/**",
+    "build/**",
+    "desktop/dist/**",
+    "src-tauri/target/**",
+    "src-tauri/gen/**",
+    "target/**",
+    "coverage/**",
+    "promo-video/**",
+    "video-ad/**",
+    "research/**",
+    ".agents/**",
+    ".venv/**",
+    ".pytest_cache/**",
+    "packages/zterminal-research-wasm/**",
+    "next-env.d.ts",
+    "examples/**",
+    "skills",
+  ]
 }];
 
 export default eslintConfig;

@@ -29,13 +29,14 @@ import {
 import { BottomDock } from "@/components/terminal/workstation-dock";
 import { StudiesPanel, type BuiltInStudyId } from "@/components/terminal/studies-panel";
 import { useWorkspace } from "@/stores/workspace";
+import { useShallow } from "zustand/react/shallow";
 import { useStrategy } from "@/stores/strategy";
 import { getContract } from "@/lib/market/contracts";
 import { useMarketStream } from "@/hooks/use-market-stream";
 import { IS_DESKTOP_EXPORT, isTauriRuntime } from "@/lib/desktop/runtime";
 import type { Bar, Timeframe } from "@/lib/market/types";
 import { cn } from "@/lib/utils";
-import { buildFootprint, calculateCVD } from "@/lib/market/order-flow";
+import { buildFootprint, calculateCVD, calculateCVDAsync, type CVDPoint } from "@/lib/market/order-flow";
 
 const LAYERS = [
   { id: "vwap", label: "Session VWAP", short: "VWAP", tone: "warn" },
@@ -109,7 +110,9 @@ function clampBounds(next: WindowBounds): WindowBounds {
 }
 
 export function ChartView() {
-  const { symbol, timeframe, setCommandOpen } = useWorkspace();
+  const { symbol, timeframe, setCommandOpen } = useWorkspace(
+    useShallow(state => ({ symbol: state.symbol, timeframe: state.timeframe, setCommandOpen: state.setCommandOpen })),
+  );
   const { lastResult } = useStrategy();
   const contract = getContract(symbol);
   const [chartType, setChartType] = useState<ChartType>("candles");
@@ -185,7 +188,17 @@ export function ChartView() {
   const reference = markets.find((row) => row.symbol === symbol);
   const change = reference && livePrice != null ? livePrice - (reference.price - reference.change) : null;
   const changePct = reference && livePrice != null ? (change! / (reference.price - reference.change)) * 100 : null;
-  const cvd = useMemo(() => calculateCVD(trades, 1_000), [trades]);
+  const syncCvd = useMemo(() => (isTauriRuntime() && trades.length >= 64 ? null : calculateCVD(trades, 1_000)), [trades]);
+  const [nativeCvd, setNativeCvd] = useState<CVDPoint[]>([]);
+  useEffect(() => {
+    if (!isTauriRuntime() || trades.length < 64) return;
+    let cancelled = false;
+    void calculateCVDAsync(trades, 1_000).then(points => {
+      if (!cancelled) setNativeCvd(points);
+    });
+    return () => { cancelled = true; };
+  }, [trades]);
+  const cvd = syncCvd ?? nativeCvd;
   const footprint = useMemo(() => buildFootprint(trades, contract.tickSize, 60_000).at(-1), [trades, contract.tickSize]);
   const markers = useMemo(() => {
     if (!lastResult || lastResult.config.symbol !== symbol || lastResult.config.timeframe !== timeframe) return [];

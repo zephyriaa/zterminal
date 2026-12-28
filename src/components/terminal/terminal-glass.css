@@ -62,10 +62,17 @@ body[data-terminal="true"] :is(button, input, select, textarea, [tabindex]):focu
 .zt-orderbook header span, .zt-orderbook footer { color: #98a8b9; font-size: 10px; }
 .zt-orderbook table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .zt-orderbook :is(td, th) { padding: 4px 12px; text-align: right; background: var(--zt-panel-bg, #10141b); }
-.zt-orderbook tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
+.zt-orderbook tbody tr.zt-ob-row td { background: transparent; }
+.zt-orderbook tbody tr.zt-ob-row.is-bid { background: linear-gradient(to left, rgba(52, 211, 153, 0.14) var(--ob-depth, 0%), transparent var(--ob-depth, 0%)), var(--zt-panel-bg, #10141b); }
+.zt-orderbook tbody tr.zt-ob-row.is-ask { background: linear-gradient(to left, rgba(248, 113, 113, 0.14) var(--ob-depth, 0%), transparent var(--ob-depth, 0%)), var(--zt-panel-bg, #10141b); }
+.zt-orderbook tbody tr:hover td { background: rgba(255, 255, 255, 0.04); }
 .zt-orderbook :is(td, th):first-child { text-align: left; }
 .zt-orderbook .is-bid { color: #34d399; }
 .zt-orderbook .is-ask { color: #f87171; }
+.zt-ob-price-btn { background: transparent; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
+.zt-ob-price-btn:hover { text-decoration: underline; }
+.zt-orderbook tbody tr.zt-ob-spread td { padding: 5px 12px; background: rgba(255, 255, 255, 0.03); border-top: 1px solid rgba(255, 255, 255, 0.08); border-bottom: 1px solid rgba(255, 255, 255, 0.08); color: #cbd5e1; font-size: 10px; }
+.zt-orderbook tbody tr.zt-ob-spread td > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .zt-orderbook footer { padding: 12px; margin-top: auto; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .zt-dock-empty { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 24px; gap: 8px; text-align: center; }
 .zt-dock-empty p { color: #98a8b9; line-height: 1.6; }
@@ -92,7 +99,7 @@ body[data-terminal="true"] :is(button, input, select, textarea, [tabindex]):focu
 
 .zt-research-account > div { display: flex; flex-direction: column; gap: 1px; }
 .zt-research-account b { font-size: 11px; }
-.zt-research-account small { font-size: 9px; color: #98a8b9; }
+.zt-research-account small { font-size: 10px; color: #98a8b9; }
 @media (max-width: 639px) { .zt-research-account > div { display: none; } }
 
 /* Violet material: chrome follows appearance settings; chart semantics stay intact. */

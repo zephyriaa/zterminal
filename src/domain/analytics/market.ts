@@ -1,5 +1,6 @@
 import type { Bar } from "@/lib/market/types";
 import type { MarketRegimeKind } from "@/domain/models";
+import { computeVolumeProfileNative, isTauriRuntime } from "@/lib/desktop/runtime";
 
 export interface SessionVwapPoint {
   timestamp: number;
@@ -142,6 +143,49 @@ export function buildVolumeProfile(
     valueAreaLow: levels[lowIndex].price,
     levels,
   };
+}
+
+export async function computeVolumeProfileAsync(
+  bars: readonly Bar[],
+  tickSize: number,
+  valueAreaFraction = 0.7,
+): Promise<VolumeProfile> {
+  assertBars(bars);
+  if (!Number.isFinite(tickSize) || tickSize <= 0) throw new Error("Tick size must be positive.");
+  if (!Number.isFinite(valueAreaFraction) || valueAreaFraction <= 0 || valueAreaFraction > 1) {
+    throw new Error("Value-area fraction must be within (0, 1].");
+  }
+  if (isTauriRuntime() && bars.length > 0) {
+    try {
+      const native = await computeVolumeProfileNative({
+        bars: bars.map(bar => ({
+          time: bar.t,
+          open: bar.o,
+          high: bar.h,
+          low: bar.l,
+          close: bar.c,
+          volume: bar.v,
+        })),
+        tickSize,
+        valueAreaPct: valueAreaFraction,
+      });
+      if (native) {
+        const levels = native.rows.map(row => ({ price: row.price, volume: row.volume }));
+        if (native.totalVolume <= 0 || levels.length === 0) {
+          return { pointOfControl: null, valueAreaHigh: null, valueAreaLow: null, levels };
+        }
+        return {
+          pointOfControl: native.poc,
+          valueAreaHigh: native.vah,
+          valueAreaLow: native.val,
+          levels,
+        };
+      }
+    } catch {
+      /* Fallback to JS calculation */
+    }
+  }
+  return buildVolumeProfile(bars, tickSize, valueAreaFraction);
 }
 
 export function calculateVolatility(bars: readonly Bar[], period: number): VolatilitySnapshot {

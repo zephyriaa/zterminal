@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { fetchDeribitOptionsChain } from "./deribit-adapter";
+import { fetchDeribitOptionsChain, fetchNativeGexProfile } from "./deribit-adapter";
 import { computeGexProfile } from "./gex-calculator";
+import { isTauriRuntime } from "@/lib/desktop/runtime";
 import type { DealerConvention, GexProfile } from "./types";
 import type { FeedHealthStatus } from "../market/l2-types";
 
@@ -48,6 +49,24 @@ export function useGexSurface(
 
     async function loadData() {
       try {
+        if (isTauriRuntime()) {
+          const nativeProfile = await fetchNativeGexProfile(underlying, dealerConvention);
+          if (!isMountedRef.current) return;
+          if (!nativeProfile || nativeProfile.strikes.length === 0) {
+            setProfile(prev => ({
+              ...prev,
+              underlying,
+              health: 'UNAVAILABLE',
+              dealerConvention,
+            }));
+            setError("No active options contracts returned from Deribit");
+            return;
+          }
+          setProfile(nativeProfile);
+          setError(null);
+          return;
+        }
+
         const { contracts, indexPrice } = await fetchDeribitOptionsChain(underlying);
         if (!isMountedRef.current) return;
 

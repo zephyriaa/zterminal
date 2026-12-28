@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { io, type Socket } from "socket.io-client";
 import { PublicMarketDataProvider, type StreamEvent } from "@/lib/market/public-stream";
+import { DesktopMarketDataProvider } from "@/lib/market/desktop-stream";
 import { DIRECT_VENUES, type DirectVenue } from "@/lib/market/public-data";
+import { isTauriRuntime } from "@/lib/desktop/runtime";
+import { ThrottledValueBuffer } from "@/lib/market/throttled-orderbook";
 import type { DataStatus, DepthEvent, DepthLevel, DerivativesEvent, FeedHealth, LiquidationEvent, ProviderId, QuoteEvent, TradeEvent } from "@/lib/market/types";
 import { acceptsStreamEvent, freshFeedHealth, gatewayMatches, streamSymbol, type GatewayState } from "@/lib/market/provenance";
 import { CONTRACTS } from "@/lib/market/contracts";
@@ -13,7 +16,7 @@ import { acquireOrderFlowSession, type OrderFlowSession } from "@/lib/market/ord
 type StreamState = "connected" | "connecting" | "reconnecting" | "stale" | "degraded" | "unavailable" | "disconnected";
 const streamTypes = ["trade", "quote", "depth", "derivatives", "liquidation"] as const;
 let socket: Socket | null = null;
-let directFeed: PublicMarketDataProvider | null = null;
+let directFeed: PublicMarketDataProvider | DesktopMarketDataProvider | null = null;
 let stopDirectState: (() => void) | null = null;
 const directSubscriptions = new Map<string, () => void>();
 const subscribedKeys = new Set<string>();
@@ -102,6 +105,10 @@ function usesDirectStream(provider: ProviderId): provider is DirectVenue {
   );
 }
 
+export function shouldUseDesktopMarketStream(provider: ProviderId): provider is DirectVenue {
+  return isTauriRuntime() && usesDirectStream(provider);
+}
+
 function ensureSocket(): Socket | null {
   if (socket || directFeed) return socket;
   stopSelectionWatch ??= useWorkspace.subscribe((state, previous) => {
@@ -124,7 +131,9 @@ function ensureSocket(): Socket | null {
   const provider = useWorkspace.getState().marketProvider;
   if (usesDirectStream(provider)) {
     selectionSince = Date.now();
-    directFeed = new PublicMarketDataProvider(provider);
+    directFeed = shouldUseDesktopMarketStream(provider)
+      ? new DesktopMarketDataProvider(provider)
+      : new PublicMarketDataProvider(provider);
     stopDirectState = directFeed.onState(state => publishState(state));
     if (typeof window !== "undefined") {
       const online = () => directFeed?.reconnect(), offline = () => directFeed?.disconnect();
@@ -248,6 +257,26 @@ export function useMarketStream(symbol: string, options?: { trades?: number; dep
     setObservations(session);
     let active = true;
     let lastQuote: QuoteEvent | null = null;
+    const quoteBuffer = new ThrottledValueBuffer<QuoteEvent>(50, event => {
+      if (active && epoch === generation && !document.hidden) setQuote(event);
+    });
+    const derivativesBuffer = new ThrottledValueBuffer<DerivativesEvent[]>(
+      50,
+      batch => {
+        if (!active || epoch !== generation || !batch.length) return;
+        setDerivatives(batch[batch.length - 1]);
+        setDerivativesHistory(previous => previous.concat(batch).slice(-120));
+      },
+      (prev, incoming) => (prev ? [...prev, ...incoming] : incoming),
+    );
+    const liquidationBuffer = new ThrottledValueBuffer<LiquidationEvent[]>(
+      50,
+      batch => {
+        if (!active || epoch !== generation || !batch.length) return;
+        setLiquidations(previous => previous.concat(batch).slice(-liquidationCap));
+      },
+      (prev, incoming) => (prev ? [...prev, ...incoming] : incoming),
+    );
     const visible = () => { if (active && epoch === generation && !document.hidden) { setNow(Date.now()); requestHealth(); if (lastQuote) setQuote(lastQuote); } };
     document.addEventListener("visibilitychange", visible);
     const receiveHealth = (raw: FeedHealth) => {
@@ -262,6 +291,9 @@ export function useMarketStream(symbol: string, options?: { trades?: number; dep
         session.reset();
         acceptingTrades.current = false;
         lastQuote = null;
+        quoteBuffer.destroy();
+        derivativesBuffer.destroy();
+        liquidationBuffer.destroy();
         setQuote(null); setDerivatives(null); setDerivativesHistory([]); setLiquidations([]); setHealth(null);
       }
     };
@@ -271,12 +303,12 @@ export function useMarketStream(symbol: string, options?: { trades?: number; dep
         if (!acceptingTrades.current) return;
         try { session.pushTrade(trade); } catch { session.clearTrades(); }
       }),
-      subscribeSet(quoteSubscribers, key, event => { lastQuote = event; if (!document.hidden) setQuote(event); }),
+      subscribeSet(quoteSubscribers, key, event => { lastQuote = event; if (!document.hidden) quoteBuffer.push(event); }),
       ...(wantDepth ? [subscribeSet(depthSubscribers, key, event => {
         try { session.pushDepth(event); } catch { session.clearDepth(); }
       })] : []),
-      subscribeSet(derivativesSubscribers, key, event => { setDerivatives(event); setDerivativesHistory(previous => previous.concat(event).slice(-120)); }),
-      subscribeSet(liquidationSubscribers, key, event => setLiquidations(previous => previous.concat(event).slice(-liquidationCap))),
+      subscribeSet(derivativesSubscribers, key, event => { derivativesBuffer.push([event]); }),
+      subscribeSet(liquidationSubscribers, key, event => { liquidationBuffer.push([event]); }),
       subscribeSet(healthSubscribers, key, receiveHealth),
     ];
     const requestHealth = () => {
@@ -290,7 +322,7 @@ export function useMarketStream(symbol: string, options?: { trades?: number; dep
       });
     };
     requestHealth(); const timer = window.setInterval(requestHealth, 2000);
-    return () => { active = false; stateSubscribers.delete(invalidate); document.removeEventListener("visibilitychange", visible); window.clearInterval(timer); for (const remove of removers) remove(); owner.release(); releaseSocket(); };
+    return () => { active = false; quoteBuffer.destroy(); derivativesBuffer.destroy(); liquidationBuffer.destroy(); stateSubscribers.delete(invalidate); document.removeEventListener("visibilitychange", visible); window.clearInterval(timer); for (const remove of removers) remove(); owner.release(); releaseSocket(); };
   }, [key, native, provider, workspaceId, tradeCap, wantDepth, liquidationCap]);
   const view = gatewayView(gateway, provider);
   const current = identity === `${workspaceId}:${key}` && gatewayMatches(provider, gateway);

@@ -19,6 +19,7 @@ import { useAuthHealth } from "@/components/auth/session-provider";
 import { useCloudSyncStatus } from "@/stores/cloud-sync-status";
 import { AccountPanel } from "./account-panel";
 import { useWorkspace } from "@/stores/workspace";
+import { useShallow } from "zustand/react/shallow";
 import { useMarketStream } from "@/hooks/use-market-stream";
 import { CloudSyncBridge } from "@/components/auth/cloud-sync-bridge";
 import { MobileResearchMenu, ResearchSidebar } from "./research-sidebar";
@@ -50,7 +51,9 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
   const authHealth = useAuthHealth();
   const syncStatus = useCloudSyncStatus(state => state.status);
   const displayName = session?.user?.name || session?.user?.email || "Account";
-  const { symbol, sidebarCollapsed } = useWorkspace();
+  const { symbol, sidebarCollapsed } = useWorkspace(
+    useShallow(state => ({ symbol: state.symbol, sidebarCollapsed: state.sidebarCollapsed })),
+  );
   const { provider, dataStatus } = useMarketStream(symbol, { trades: 1, depth: false });
   const [accountOpen, setAccountOpen] = useState(false);
   const material = useTerminalAppearance(state => state.appearance.material);
@@ -71,6 +74,7 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
 
   return (
     <div data-terminal-material={material} className="zt-reference-terminal h-[100dvh] w-screen overflow-hidden text-foreground">
+      <a className="zt-skip-link" href="#workspace-main">Skip to content</a>
       <TerminalAppearanceBridge />{!managed && <CloudSyncBridge />}{!readOnly && <><CommandPalette /><TerminalShortcuts /></>}
       <header
         className="zt-reference-header"
@@ -101,7 +105,7 @@ function Workstation({ managed, name, workspaceControls, readOnly }: { managed: 
       </header>
       <div className={cn("zt-reference-body", sidebarCollapsed && "is-collapsed")} data-sidebar-collapsed={sidebarCollapsed} inert={readOnly}>
         <ResearchSidebar />
-        <main className="min-h-0 min-w-0 overflow-hidden" aria-label="Market research workspace"><DynamicWorkspaceDock /></main>
+        <main id="workspace-main" tabIndex={-1} className="min-h-0 min-w-0 overflow-hidden" aria-label="Market research workspace"><DynamicWorkspaceDock /></main>
       </div>
     </div>
   );

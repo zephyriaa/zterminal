@@ -11,7 +11,7 @@ import { TIMEFRAME_SECONDS, type Timeframe } from "@/lib/market/types";
 import { prependChartHistory } from "@/lib/market/chart-data";
 import { fetchBarsDeduplicated } from "@/lib/market/bars-dedup";
 import { fetchChartBars, fetchAggregatedBars } from "@/lib/market/aggregate";
-import { buildVolumeProfile, calculateVolatility, classifyRegime, computeOpeningRange, type VolumeProfile } from "@/domain/analytics/market";
+import { buildVolumeProfile, calculateVolatility, classifyRegime, computeOpeningRange, computeVolumeProfileAsync, type VolumeProfile } from "@/domain/analytics/market";
 import { useWorkspace, type ChartTimezone } from "@/stores/workspace";
 import { DEFAULT_CHART_SETTINGS, type ChartSettingsV2, type ChartType } from "@/lib/chart/contracts";
 import { useCustomization } from "@/stores/customization";
@@ -32,7 +32,8 @@ import { isTauriRuntime, saveBinaryExportFile } from "@/lib/desktop/runtime";
 import { DrawingInteractionLayer } from "./drawing-interaction-layer";
 import type { IndicatorInstance } from "@/lib/indicator-library";
 import { createStudy, migrateStudy } from "@/lib/indicator-library";
-import { evaluateIndicator } from "@/lib/chart/indicators/evaluators";
+import { evaluateIndicator, evaluateIndicatorTail, evaluateIndicatorsAsync } from "@/lib/chart/indicators/evaluators";
+import { buildSeriesRenderMeta, classifySeriesDelta, getPendingIndicatorCatchupSlices, type SeriesRenderMeta } from "@/lib/chart/streaming-delta";
 import type { IndicatorEvaluationResult } from "@/lib/local-research/contracts";
 import { matchesPythonEvaluation } from "@/lib/local-research/indicator-evaluation";
 import {
@@ -168,6 +169,13 @@ export function TerminalChart({
   const seriesRef = useRef<ISeriesApi<any> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<any> | null>(null);
   const indicatorSeriesRef = useRef<Map<string, ISeriesApi<any>>>(new Map());
+  const seriesMetaRef = useRef<SeriesRenderMeta | null>(null);
+  const indicatorEpochRef = useRef(0);
+  const pendingIndicatorResetRef = useRef<number | null>(null);
+  const latestBarsRef = useRef<Bar[]>(EMPTY_BARS);
+  const unmountedRef = useRef(false);
+  useEffect(() => () => { unmountedRef.current = true; }, []);
+  const barTimesRef = useRef<{ length: number; firstT: number; lastT: number; times: number[] } | null>(null);
   const markPriceLineRef = useRef<IPriceLine | null>(null);
   const barsRef = useRef<Bar[]>([]);
   const drawingPrimitiveRef = useRef<DrawingPrimitive | null>(null);
@@ -203,7 +211,13 @@ export function TerminalChart({
   const isAggregated = aggregated && isCryptoPerp && !snapshot;
   const flowReady = provider === "mock" ? dataStatus === "SIMULATED" : (tradeStatus ?? dataStatus) === "LIVE" && contract.verified === true;
   const historyKey = isAggregated ? `aggregated:${symbol}:${timeframe}` : `${provider}:${symbol}:${timeframe}`;
-  const bars = snapshot ?? (historyIdentity === historyKey ? liveBars : EMPTY_BARS);
+  const normalizedSnapshot = useMemo(() => {
+    if (!snapshot?.length) return EMPTY_BARS;
+    const unique = new Map<number, Bar>();
+    for (const b of snapshot) unique.set(b.t, b);
+    return Array.from(unique.values()).sort((a, b) => a.t - b.t);
+  }, [snapshot]);
+  const bars = snapshot ? normalizedSnapshot : (historyIdentity === historyKey ? liveBars : EMPTY_BARS);
   const activeHistory = !snapshot && historyIdentity === historyKey ? history : null;
   const tfSec = TIMEFRAME_SECONDS[timeframe];
   const effectiveReplayIndex = replayIndex ?? (replayEnabled ? Math.min(Math.max(0, bars.length - 1), internalReplayIndex ?? Math.max(0, bars.length - Math.min(120, bars.length))) : null);
@@ -212,12 +226,38 @@ export function TerminalChart({
   useEffect(() => { barsRef.current = bars; }, [bars]);
 
   const availableBars = useMemo(() => {
-    if (!bars.length) return [];
-    const uniqueBars = new Map<number, Bar>();
-    for (const b of bars) uniqueBars.set(b.t, b);
-    const sorted = Array.from(uniqueBars.values()).sort((a, b) => a.t - b.t);
-    return effectiveReplayIndex == null ? sorted : sorted.slice(0, effectiveReplayIndex + 1);
+    if (!bars.length) return EMPTY_BARS;
+    return effectiveReplayIndex == null ? bars : bars.slice(0, effectiveReplayIndex + 1);
   }, [bars, effectiveReplayIndex]);
+
+  // Throttle heavy Volume Profile & market-regime analytics to <= 1Hz on live ticks
+  const [analyticsBars, setAnalyticsBars] = useState<Bar[]>(EMPTY_BARS);
+  const lastAnalyticsSyncRef = useRef(0);
+  const analyticsLengthRef = useRef(0);
+  useEffect(() => {
+    if (availableBars.length < 2) {
+      analyticsLengthRef.current = availableBars.length;
+      lastAnalyticsSyncRef.current = Date.now();
+      setAnalyticsBars(availableBars);
+      return;
+    }
+    const now = Date.now();
+    const lengthChanged = availableBars.length !== analyticsLengthRef.current;
+    const elapsed = now - lastAnalyticsSyncRef.current;
+    if (lengthChanged || elapsed >= 1000) {
+      analyticsLengthRef.current = availableBars.length;
+      lastAnalyticsSyncRef.current = now;
+      setAnalyticsBars(availableBars);
+      return;
+    }
+    const remaining = Math.max(50, 1000 - elapsed);
+    const timer = window.setTimeout(() => {
+      analyticsLengthRef.current = availableBars.length;
+      lastAnalyticsSyncRef.current = Date.now();
+      setAnalyticsBars(availableBars);
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [availableBars]);
 
   const pythonProvider = snapshot ? snapshotContract?.exchange.toLowerCase() : activeHistory?.effectiveProvider;
   const pythonSymbol = snapshot ? snapshotContract?.symbol ?? symbol : activeHistory?.nativeSymbol ?? contract.symbol;
@@ -228,20 +268,42 @@ export function TerminalChart({
     return { study, evaluation, valid: matchesPythonEvaluation(evaluation, study, { provider: pythonProvider, symbol: pythonSymbol, product: contract.product, timeframe }, availableBars) };
   }), [indicatorInstances, pythonEvaluations, pythonProvider, pythonSymbol, contract.product, timeframe, availableBars]);
 
-  const volumeProfile = useMemo<VolumeProfile | null>(() => {
-    if (!indicators.profile || availableBars.length < 2) return null;
-    try { return buildVolumeProfile(availableBars, contract.tickSize); } catch { return null; }
-  }, [availableBars, contract.tickSize, indicators.profile]);
+  const [volumeProfile, setVolumeProfile] = useState<VolumeProfile | null>(null);
+  useEffect(() => {
+    if (!indicators.profile || analyticsBars.length < 2) {
+      setVolumeProfile(null);
+      return;
+    }
+    if (!isTauriRuntime()) {
+      try {
+        setVolumeProfile(buildVolumeProfile(analyticsBars, contract.tickSize));
+      } catch {
+        setVolumeProfile(null);
+      }
+      return;
+    }
+    let cancelled = false;
+    void computeVolumeProfileAsync(analyticsBars, contract.tickSize)
+      .then(profile => {
+        if (!cancelled) setVolumeProfile(profile);
+      })
+      .catch(() => {
+        if (!cancelled) setVolumeProfile(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [analyticsBars, contract.tickSize, indicators.profile]);
 
   const marketContext = useMemo(() => {
-    if (availableBars.length < 3) return null;
-    const volatility = calculateVolatility(availableBars, Math.min(50, availableBars.length));
-    const regime = classifyRegime(availableBars, { lookback: Math.min(50, availableBars.length), trendThreshold: 0.01, compressionThreshold: 0.002 });
-    const latest = availableBars.at(-1)!;
+    if (analyticsBars.length < 3) return null;
+    const volatility = calculateVolatility(analyticsBars, Math.min(50, analyticsBars.length));
+    const regime = classifyRegime(analyticsBars, { lookback: Math.min(50, analyticsBars.length), trendThreshold: 0.01, compressionThreshold: 0.002 });
+    const latest = analyticsBars.at(-1)!;
     const utcDayStart = Date.UTC(new Date(latest.t).getUTCFullYear(), new Date(latest.t).getUTCMonth(), new Date(latest.t).getUTCDate());
-    const openingRange = computeOpeningRange(availableBars, utcDayStart, utcDayStart + 30 * 60 * 1_000);
+    const openingRange = computeOpeningRange(analyticsBars, utcDayStart, utcDayStart + 30 * 60 * 1_000);
     return { volatility, regime, openingRange };
-  }, [availableBars]);
+  }, [analyticsBars]);
 
 
 
@@ -263,8 +325,11 @@ export function TerminalChart({
         const historicalProvider = provider ?? "gateio";
         const result = await fetchChartBars(symbol, timeframe, to, barsCount, isAggregated, historicalProvider, controller.signal, true);
         if (cancelled) return;
+        const unique = new Map<number, Bar>();
+        for (const bar of result.bars) unique.set(bar.t, bar);
+        const sortedBars = Array.from(unique.values()).sort((a, b) => a.t - b.t);
         setHistory(result); setHistoryIdentity(historyKey);
-        setBars(result.bars);
+        setBars(sortedBars);
         setLoading(false);
       } catch (e) {
         if (!cancelled) {
@@ -688,6 +753,7 @@ function applyZTerminalWatermark(
     const volumeProfilePrimitive = new VolumeProfilePrimitive();
     mainSeries.attachPrimitive(volumeProfilePrimitive);
     volumeProfilePrimitiveRef.current = volumeProfilePrimitive;
+    seriesMetaRef.current = null;
   }, [chartType]);
 
   useEffect(() => { volumeProfilePrimitiveRef.current?.setProfile(volumeProfile, contract.tickSize); }, [volumeProfile, contract.tickSize, chartType]);
@@ -712,13 +778,23 @@ function applyZTerminalWatermark(
   useEffect(() => { setHoveredBigTrade(null); }, [flowReady, provider, symbol, activeBigTradesSettings]);
 
   useEffect(() => {
-    const sorted = [...bars].sort((a, b) => a.t - b.t);
-    const replayCursor = effectiveReplayIndex == null ? undefined : sorted[effectiveReplayIndex]?.t;
+    const replayCursor = effectiveReplayIndex == null ? undefined : bars[effectiveReplayIndex]?.t;
     const visible = drawings.filter(drawing => isDrawingVisible(drawing, timeframe, replayCursor));
     visibleDrawingsRef.current = visible;
     const drawingPreview = drawingPreviewRef.current;
     if (chartRef.current && seriesRef.current) {
-      drawingCoordinatesRef.current = createDrawingCoordinates(chartRef.current, seriesRef.current, availableBars.map(bar => bar.t), intervalMs(timeframe));
+      const len = availableBars.length;
+      const firstT = len ? availableBars[0].t : -1;
+      const lastT = len ? availableBars[len - 1].t : -1;
+      if (
+        !barTimesRef.current ||
+        barTimesRef.current.length !== len ||
+        barTimesRef.current.firstT !== firstT ||
+        barTimesRef.current.lastT !== lastT
+      ) {
+        barTimesRef.current = { length: len, firstT, lastT, times: availableBars.map(bar => bar.t) };
+      }
+      drawingCoordinatesRef.current = createDrawingCoordinates(chartRef.current, seriesRef.current, barTimesRef.current.times, intervalMs(timeframe));
       drawingPrimitiveRef.current?.setCoordinates(drawingCoordinatesRef.current);
     }
     drawingPrimitiveRef.current?.setDrawings(drawingPreview ? [...visible.filter(drawing => drawing.id !== drawingPreview.id), drawingPreview] : visible, selectedDrawingId);
@@ -745,10 +821,12 @@ function applyZTerminalWatermark(
           priceLineVisible: false,
           lastValueVisible: false,
         }, 1);
+        seriesMetaRef.current = null;
       }
     } else if (volumeSeriesRef.current) {
       chartRef.current.removeSeries(volumeSeriesRef.current);
       volumeSeriesRef.current = null;
+      seriesMetaRef.current = null;
     }
   }, [indicators.volume]);
 
@@ -771,83 +849,251 @@ function applyZTerminalWatermark(
     };
   }, [chartType, markPrice, effectiveReplayIndex, snapshot, availableBars.length]);
 
-  // Feed data to chart
+  // Feed data to chart (incremental series.update() on live ticks; setData() only on resets)
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !seriesRef.current) return;
+    latestBarsRef.current = availableBars;
     if (!availableBars.length) {
+      seriesMetaRef.current = null;
+      pendingIndicatorResetRef.current = null;
+      indicatorEpochRef.current += 1;
       seriesRef.current.setData([]);
       volumeSeriesRef.current?.setData([]);
       for (const series of indicatorSeriesRef.current.values()) series.setData([]);
       setStudyWarnings(current => current.length ? [] : current);
       return;
     }
-    
-    const timeData = availableBars.map(b => (b.t / 1000) as Time);
-    
-    // Main series
-    if (chartType === "candles" || chartType === "bars") {
-      seriesRef.current.setData(availableBars.map(b => ({
-        time: (b.t / 1000) as Time,
-        open: b.o,
-        high: b.h,
-        low: b.l,
-        close: b.c,
-      })));
-    } else {
-      seriesRef.current.setData(availableBars.map(b => ({
-        time: (b.t / 1000) as Time,
-        value: b.c,
-      })));
-    }
 
-    // Volume
-    if (volumeSeriesRef.current && indicators.volume) {
-      volumeSeriesRef.current.setData(availableBars.map(b => ({
-        time: (b.t / 1000) as Time,
-        value: b.v,
-        color: b.c >= b.o ? `${settings.candleUpColor}48` : `${settings.candleDownColor}48`,
-      })));
-    }
-    
-    // Indicator calculations are pure and series are keyed by instance/output.
     const legacy = [
       ...(indicators.vwap ? [createStudy("vwap", "legacy-vwap")] : []),
       ...(indicators.ema20 ? [createStudy("ema20", "legacy-ema20")] : []),
       ...(indicators.ema50 ? [createStudy("ema50", "legacy-ema50")] : []),
       ...(indicators.customStudies ?? []).map(study => migrateStudy({ ...study, presetId: study.kind === "ema" && study.period === 50 ? "ema50" : study.kind === "ema" ? "ema20" : study.kind === "sma" ? "sma20" : study.kind === "wma" ? "wma20" : study.kind === "vwma" ? "vwma20" : study.kind === "bollinger" ? "bollinger20" : study.kind === "donchian" ? "donchian20" : "vwap" })).filter((study): study is IndicatorInstance => study !== null),
     ];
+    const activeStudies = (indicatorInstances ?? legacy).filter(study => {
+      const timeframeVisible = study.visibility.timeframes === "all" || study.visibility.timeframes.includes(timeframe);
+      if (!study.enabled || !timeframeVisible || study.kind === "volume" || study.kind === "profile") return false;
+      if (study.kind === "python") {
+        const binding = pythonBindings.find(item => item.study.id === study.id);
+        return Boolean(binding?.valid);
+      }
+      return true;
+    });
+
+    const studySignature = activeStudies.map(study => {
+      const binding = study.kind === "python" ? pythonBindings.find(item => item.study.id === study.id) : undefined;
+      const evalRev = binding?.evaluation?.artifact.revision ?? "";
+      return `${study.id}:${study.kind}:${JSON.stringify(study.inputs)}:${study.paneId}:${study.priceScaleId}:${evalRev}:${study.outputs.map(o => `${o.id}:${o.visible}:${o.color}:${o.width}:${o.lineStyle}:${o.plot}`).join(",")}`;
+    }).join("|");
+
+    const renderKey = `${historyKey}|${chartType}|${timeframe}|${timezone}|${settings.candleUpColor}|${settings.candleDownColor}|${indicators.volume ? 1 : 0}|${studySignature}`;
+    const delta = pageViewRef.current ? "reset" : classifySeriesDelta(seriesMetaRef.current, availableBars, renderKey);
+
+    if (delta === "noop") return;
+
+    const ensureOutputSeries = (study: IndicatorInstance, output: IndicatorInstance["outputs"][number]) => {
+      const key = `${study.id}:${output.id}`;
+      let series = indicatorSeriesRef.current.get(key);
+      const paneIndex = study.paneId === "price" ? 0 : indicators.volume ? 2 : 1;
+      const common = {
+        color: output.color,
+        lineWidth: output.width as 1 | 2 | 3 | 4,
+        lineStyle: output.lineStyle === "dashed" ? LineStyle.Dashed : output.lineStyle === "dotted" ? LineStyle.Dotted : LineStyle.Solid,
+        priceScaleId: study.priceScaleId === "indicator" ? key : study.priceScaleId,
+        priceLineVisible: false,
+        lastValueVisible: true,
+      };
+      if (!series) {
+        series = output.plot === "histogram"
+          ? chart.addSeries(HistogramSeries, common, paneIndex)
+          : output.plot === "area"
+            ? chart.addSeries(AreaSeries, { ...common, lineColor: output.color, topColor: `${output.color}55`, bottomColor: `${output.color}05` }, paneIndex)
+            : chart.addSeries(LineSeries, { ...common, crosshairMarkerVisible: false }, paneIndex);
+        indicatorSeriesRef.current.set(key, series);
+      } else {
+        series.applyOptions(common);
+        series.moveToPane(paneIndex);
+      }
+      return { key, series };
+    };
+
+    if (delta === "update" || delta === "append") {
+      const tail = availableBars[availableBars.length - 1];
+      const tailTime = (tail.t / 1000) as Time;
+      if (chartType === "candles" || chartType === "bars") {
+        seriesRef.current.update({ time: tailTime, open: tail.o, high: tail.h, low: tail.l, close: tail.c });
+      } else {
+        seriesRef.current.update({ time: tailTime, value: tail.c });
+      }
+      if (volumeSeriesRef.current && indicators.volume) {
+        volumeSeriesRef.current.update({
+          time: tailTime,
+          value: tail.v,
+          color: tail.c >= tail.o ? `${settings.candleUpColor}48` : `${settings.candleDownColor}48`,
+        });
+      }
+
+      const warnings: string[] = [];
+      if (pendingIndicatorResetRef.current === null) {
+        for (const study of activeStudies) {
+          if (study.kind === "python") continue;
+          try {
+            const tailValues = evaluateIndicatorTail(study, availableBars, timezone);
+            for (const output of study.outputs) {
+              if (!output.visible) continue;
+              const point = tailValues.find(item => item.id === output.id);
+              const series = indicatorSeriesRef.current.get(`${study.id}:${output.id}`);
+              if (series && point && point.value != null && Number.isFinite(point.value)) {
+                series.update({ time: tailTime, value: point.value } as any);
+              }
+            }
+          } catch (error) {
+            warnings.push(`${study.name}: ${(error as Error).message}`);
+          }
+        }
+      }
+      if (warnings.length) {
+        setStudyWarnings(current => current.length === warnings.length && current.every((v, i) => v === warnings[i]) ? current : warnings);
+      }
+      seriesMetaRef.current = buildSeriesRenderMeta(renderKey, availableBars);
+      return;
+    }
+
+    // Full reset path
+    const timeData = availableBars.map(b => (b.t / 1000) as Time);
+    if (chartType === "candles" || chartType === "bars") {
+      seriesRef.current.setData(availableBars.map((b, i) => ({
+        time: timeData[i],
+        open: b.o,
+        high: b.h,
+        low: b.l,
+        close: b.c,
+      })));
+    } else {
+      seriesRef.current.setData(availableBars.map((b, i) => ({
+        time: timeData[i],
+        value: b.c,
+      })));
+    }
+
+    if (volumeSeriesRef.current && indicators.volume) {
+      volumeSeriesRef.current.setData(availableBars.map((b, i) => ({
+        time: timeData[i],
+        value: b.v,
+        color: b.c >= b.o ? `${settings.candleUpColor}48` : `${settings.candleDownColor}48`,
+      })));
+    }
+
     const activeOutputs = new Set<string>();
     const warnings: string[] = [];
-    for (const study of indicatorInstances ?? legacy) {
-      const timeframeVisible = study.visibility.timeframes === "all" || study.visibility.timeframes.includes(timeframe);
-      if (!study.enabled || !timeframeVisible || study.kind === "volume" || study.kind === "profile") continue;
+    const nativeStudies: IndicatorInstance[] = [];
+
+    for (const study of activeStudies) {
       const binding = study.kind === "python" ? pythonBindings.find(item => item.study.id === study.id) : undefined;
-      if (study.kind === "python" && !binding?.valid) continue;
       const evaluation = binding?.evaluation;
-      let evaluated;
-      try { evaluated = evaluation ? Object.entries(evaluation.outputs).map(([id, output]) => { const byTime = new Map(output.points.map(point => [point.time, point.value])); return { id, values: availableBars.map(bar => byTime.get(bar.t) ?? null) }; }) : evaluateIndicator(study, availableBars, timezone); }
-      catch (error) { warnings.push(`${study.name}: ${(error as Error).message}`); continue; }
-      for (const output of study.outputs) {
-        const values = evaluated.find(item => item.id === output.id)?.values;
-        if (!output.visible || !values) continue;
-        const key = `${study.id}:${output.id}`;
-        let series = indicatorSeriesRef.current.get(key);
-        const paneIndex = study.paneId === "price" ? 0 : indicators.volume ? 2 : 1;
-        const common = { color: output.color, lineWidth: output.width as 1 | 2 | 3 | 4, lineStyle: output.lineStyle === "dashed" ? LineStyle.Dashed : output.lineStyle === "dotted" ? LineStyle.Dotted : LineStyle.Solid, priceScaleId: study.priceScaleId === "indicator" ? key : study.priceScaleId, priceLineVisible: false, lastValueVisible: true };
-        if (!series) {
-          series = output.plot === "histogram" ? chart.addSeries(HistogramSeries, common, paneIndex) : output.plot === "area" ? chart.addSeries(AreaSeries, { ...common, lineColor: output.color, topColor: `${output.color}55`, bottomColor: `${output.color}05` }, paneIndex) : chart.addSeries(LineSeries, { ...common, crosshairMarkerVisible: false }, paneIndex);
-          indicatorSeriesRef.current.set(key, series);
-        } else { series.applyOptions(common); series.moveToPane(paneIndex); }
-        series.setData(values.map((value, index) => ({ time: timeData[index], value: value ?? undefined })).filter(item => item.value !== undefined) as any);
-        activeOutputs.add(key);
+      if (evaluation) {
+        const evaluated = Object.entries(evaluation.outputs).map(([id, output]) => {
+          const byTime = new Map(output.points.map(point => [point.time, point.value]));
+          return { id, values: availableBars.map(bar => byTime.get(bar.t) ?? null) };
+        });
+        for (const output of study.outputs) {
+          const values = evaluated.find(item => item.id === output.id)?.values;
+          if (!output.visible || !values) continue;
+          const { key, series } = ensureOutputSeries(study, output);
+          series.setData(values.map((value, index) => ({ time: timeData[index], value: value ?? undefined })).filter(item => item.value !== undefined) as any);
+          activeOutputs.add(key);
+        }
+      } else {
+        nativeStudies.push(study);
+        for (const output of study.outputs) {
+          if (!output.visible) continue;
+          const { key } = ensureOutputSeries(study, output);
+          activeOutputs.add(key);
+        }
       }
     }
-    for (const [key, series] of indicatorSeriesRef.current) if (!activeOutputs.has(key)) { chart.removeSeries(series); indicatorSeriesRef.current.delete(key); }
-    setStudyWarnings(current => current.length === warnings.length && current.every((value, index) => value === warnings[index]) ? current : warnings);
+
+    for (const [key, series] of indicatorSeriesRef.current) {
+      if (!activeOutputs.has(key)) {
+        chart.removeSeries(series);
+        indicatorSeriesRef.current.delete(key);
+      }
+    }
+
+    const epoch = ++indicatorEpochRef.current;
+
+    if (!isTauriRuntime()) {
+      pendingIndicatorResetRef.current = null;
+      for (const study of nativeStudies) {
+        let evaluated;
+        try {
+          evaluated = evaluateIndicator(study, availableBars, timezone);
+        } catch (error) {
+          warnings.push(`${study.name}: ${(error as Error).message}`);
+          continue;
+        }
+        for (const output of study.outputs) {
+          const values = evaluated.find(item => item.id === output.id)?.values;
+          if (!output.visible || !values) continue;
+          const series = indicatorSeriesRef.current.get(`${study.id}:${output.id}`);
+          series?.setData(values.map((value, index) => ({ time: timeData[index], value: value ?? undefined })).filter(item => item.value !== undefined) as any);
+        }
+      }
+      setStudyWarnings(current => current.length === warnings.length && current.every((value, index) => value === warnings[index]) ? current : warnings);
+    } else if (nativeStudies.length > 0) {
+      pendingIndicatorResetRef.current = epoch;
+      const resetBars = availableBars;
+      void evaluateIndicatorsAsync(nativeStudies, resetBars, timezone)
+        .then(evaluatedMap => {
+          if (unmountedRef.current || epoch !== indicatorEpochRef.current) return;
+          pendingIndicatorResetRef.current = null;
+          for (const study of nativeStudies) {
+            const evaluated = evaluatedMap.get(study.id);
+            if (!evaluated) continue;
+            for (const output of study.outputs) {
+              const values = evaluated.find(item => item.id === output.id)?.values;
+              if (!output.visible || !values) continue;
+              const series = indicatorSeriesRef.current.get(`${study.id}:${output.id}`);
+              series?.setData(values.map((value, index) => ({ time: timeData[index], value: value ?? undefined })).filter(item => item.value !== undefined) as any);
+            }
+          }
+          const catchupSlices = getPendingIndicatorCatchupSlices(resetBars, latestBarsRef.current);
+          for (const slice of catchupSlices) {
+            const sliceTail = slice[slice.length - 1];
+            const sliceTime = (sliceTail.t / 1000) as Time;
+            for (const study of nativeStudies) {
+              try {
+                const tailValues = evaluateIndicatorTail(study, slice, timezone);
+                for (const output of study.outputs) {
+                  if (!output.visible) continue;
+                  const point = tailValues.find(item => item.id === output.id);
+                  const series = indicatorSeriesRef.current.get(`${study.id}:${output.id}`);
+                  if (series && point && point.value != null && Number.isFinite(point.value)) {
+                    series.update({ time: sliceTime, value: point.value } as any);
+                  }
+                }
+              } catch {
+                /* Preserve populated base series if a concurrent tail slice fails. */
+              }
+            }
+          }
+          setStudyWarnings(current => current.length ? [] : current);
+        })
+        .catch(error => {
+          if (unmountedRef.current || epoch !== indicatorEpochRef.current) return;
+          pendingIndicatorResetRef.current = null;
+          const msg = error instanceof Error ? error.message : String(error);
+          setStudyWarnings([msg]);
+        });
+    } else {
+      pendingIndicatorResetRef.current = null;
+      setStudyWarnings(current => current.length ? [] : current);
+    }
+
+    seriesMetaRef.current = buildSeriesRenderMeta(renderKey, availableBars);
     if (pageViewRef.current) { chart.timeScale().setVisibleRange(pageViewRef.current); pageViewRef.current = null; }
-    
-  }, [availableBars, chartType, indicatorInstances, indicators, pythonBindings, settings.candleUpColor, settings.candleDownColor, timeframe, timezone]);
+  }, [availableBars, chartType, historyKey, indicatorInstances, indicators, pythonBindings, settings.candleUpColor, settings.candleDownColor, timeframe, timezone]);
 
   useEffect(() => {
     if (!seriesRef.current) return;

@@ -1,16 +1,34 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { authOptions, googleSignInConfigured } from "../src/lib/auth";
+import test, { after, before } from "node:test";
 import { requireProductionAuthRuntime, resolveAuthRuntime } from "../src/lib/auth-runtime";
 import { INSTITUTIONAL_AVATAR_PRESETS } from "../src/components/terminal/account-panel";
-import { db } from "../src/lib/db";
 import { randomUUID } from "node:crypto";
-import { deleteWorkspace, listWorkspaces, saveWorkspace } from "../src/server/workspaces/dal";
 import { useWorkspace } from "../src/stores/workspace";
-import { GET as getAuthRoute } from "../src/app/api/auth/[...nextauth]/route";
 import { NextRequest } from "next/server";
 import { getSession } from "next-auth/react";
 import { GET as getResearchRoute } from "../src/app/api/research/[...path]/route";
+import { createIsolatedTestDb, type IsolatedTestDb } from "./helpers/test-db";
+
+let testDb: IsolatedTestDb;
+let authOptions: typeof import("../src/lib/auth").authOptions;
+let googleSignInConfigured: typeof import("../src/lib/auth").googleSignInConfigured;
+let db: typeof import("../src/lib/db").db;
+let deleteWorkspace: typeof import("../src/server/workspaces/dal").deleteWorkspace;
+let listWorkspaces: typeof import("../src/server/workspaces/dal").listWorkspaces;
+let saveWorkspace: typeof import("../src/server/workspaces/dal").saveWorkspace;
+let getAuthRoute: typeof import("../src/app/api/auth/[...nextauth]/route").GET;
+
+before(async () => {
+  testDb = await createIsolatedTestDb("zt-user-profile-auth-");
+  ({ authOptions, googleSignInConfigured } = await import("../src/lib/auth"));
+  ({ db } = await import("../src/lib/db"));
+  ({ deleteWorkspace, listWorkspaces, saveWorkspace } = await import("../src/server/workspaces/dal"));
+  ({ GET: getAuthRoute } = await import("../src/app/api/auth/[...nextauth]/route"));
+});
+
+after(async () => {
+  await testDb?.cleanup(() => db?.$disconnect());
+});
 
 test("Google identity is exposed only when the full production boundary is configured", () => {
   const incomplete = resolveAuthRuntime({ NODE_ENV: "production" });

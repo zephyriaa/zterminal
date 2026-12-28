@@ -1,11 +1,26 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { newWorkspace, copyWorkspace, legacyWorkspace, workspaceSnapshotSchema } from "../src/lib/workspaces/model";
 import { mergeDraftEnvelopes } from "../src/lib/local-research/drafts";
 import { workspacePayloadSchema, parseCloudWorkspace } from "../src/lib/workspace-payload";
-import { db } from "../src/lib/db";
-import { deleteWorkspace, listWorkspaces, saveWorkspace } from "../src/server/workspaces/dal";
 import { workspaceEditLock, editClosedWorkspace } from "../src/lib/workspaces/edit-lock";
+import { createIsolatedTestDb, type IsolatedTestDb } from "./helpers/test-db";
+
+let testDb: IsolatedTestDb;
+let db: typeof import("../src/lib/db").db;
+let deleteWorkspace: typeof import("../src/server/workspaces/dal").deleteWorkspace;
+let listWorkspaces: typeof import("../src/server/workspaces/dal").listWorkspaces;
+let saveWorkspace: typeof import("../src/server/workspaces/dal").saveWorkspace;
+
+before(async () => {
+  testDb = await createIsolatedTestDb("zt-workspace-launcher-");
+  ({ db } = await import("../src/lib/db"));
+  ({ deleteWorkspace, listWorkspaces, saveWorkspace } = await import("../src/server/workspaces/dal"));
+});
+
+after(async () => {
+  await testDb?.cleanup(() => db?.$disconnect());
+});
 
 test("starter snapshots and copies retain explicit identity and reject malformed v3 instead of downgrading", () => {
   const source = newWorkspace("BTC research", "research", "binance", "BTCUSDT", "1h");

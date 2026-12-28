@@ -19,7 +19,7 @@ export interface EconomicCalendarEvent {
   title: string;
 
   /** Country code (ISO 3166-1 alpha-2, e.g. "US", "EU", "GB", "JP") */
-  country?: string;
+  country?: string | null;
 
   /** Currency code (ISO 4217, e.g. "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF") */
   currency: string;
@@ -49,10 +49,10 @@ export interface EconomicCalendarEvent {
   source: string;
 
   /** Direct link to authoritative release or announcement page, if available */
-  sourceUrl?: string;
+  sourceUrl?: string | null;
 
   /** Upstream provider's native event ID for auditability and deduplication */
-  providerEventId?: string;
+  providerEventId?: string | null;
 
   /** Optional explanatory context or indicator unit (e.g. "m/m", "y/y", "%", "K") */
   unit?: string;
@@ -65,8 +65,8 @@ export interface ProviderMetadata {
   id: string;
   label: string;
   status: ProviderHealthStatus;
-  message?: string;
-  lastUpdated?: string;
+  message?: string | null;
+  lastUpdated?: string | null;
 }
 
 export interface EconomicCalendarResponse {

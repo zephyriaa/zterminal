@@ -242,7 +242,11 @@ test("Tier 5 - R3.3: stream_market_data provider normalization & supported set",
 
   // Check that empty provider and symbol are rejected
   assert.ok(commandsCode.includes("symbol.trim().is_empty()"), "Must check for empty symbol");
-  assert.ok(commandsCode.includes("provider.trim().is_empty()"), "Must check for empty provider");
+  assert.ok(
+    commandsCode.includes("selected_venue.trim().is_empty()") ||
+      commandsCode.includes("provider.trim().is_empty()"),
+    "Must check for empty provider"
+  );
 });
 
 test("Tier 5 - R3.4: Tauri capabilities least-privilege security audit", () => {

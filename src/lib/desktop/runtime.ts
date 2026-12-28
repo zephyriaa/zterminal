@@ -1,3 +1,4 @@
+import type { Channel } from "@tauri-apps/api/core";
 import type { WorkspaceRecord } from "@/lib/workspaces/model";
 import type { EconomicCalendarResponse } from "@/lib/economic-calendar/types";
 
@@ -254,5 +255,269 @@ export async function fetchLocalEconomicCalendar(
     from,
     to,
     refresh,
+  });
+}
+
+export type MarketStreamVenue = "binance" | "gateio" | "bybit" | "okx";
+
+export type MarketStreamFrame =
+  | { kind: "raw"; venue: string; symbol: string; payload: string }
+  | { kind: "trade"; venue: string; symbol: string; price: number; qty: number; isBuyerMaker: boolean; tsMs: number }
+  | { kind: "book"; venue: string; symbol: string; bids: [number, number][]; asks: [number, number][]; tsMs: number }
+  | { kind: "bar"; venue: string; symbol: string; interval: string; time: number; open: number; high: number; low: number; close: number; volume: number; closed: boolean }
+  | { kind: "status"; venue: string; symbol: string; state: string; detail?: string | null };
+
+export interface StreamMarketDataRequest {
+  symbol: string;
+  venue?: MarketStreamVenue | "gate";
+  provider?: string;
+  interval?: string;
+  decodeInRust?: boolean;
+}
+
+export interface StopMarketStreamRequest {
+  venue?: string;
+  provider?: string;
+  symbol?: string;
+}
+
+export async function streamMarketData(
+  request: StreamMarketDataRequest,
+  onFrame: (frame: MarketStreamFrame) => void,
+): Promise<Channel<MarketStreamFrame> | null> {
+  if (!isTauriRuntime()) return null;
+  const { Channel: TauriChannel } = await import("@tauri-apps/api/core");
+  const channel = new TauriChannel<MarketStreamFrame>();
+  channel.onmessage = onFrame;
+  await invokeTauri<void>("stream_market_data", {
+    symbol: request.symbol,
+    ...(request.venue !== undefined ? { venue: request.venue } : {}),
+    ...(request.provider !== undefined ? { provider: request.provider } : {}),
+    interval: request.interval ?? "1m",
+    decodeInRust: request.decodeInRust ?? true,
+    onEvent: channel,
+  });
+  return channel;
+}
+
+export async function stopMarketStream(request: StopMarketStreamRequest): Promise<number | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<number>("stop_market_stream", {
+    ...(request.venue !== undefined ? { venue: request.venue } : {}),
+    ...(request.provider !== undefined ? { provider: request.provider } : {}),
+    ...(request.symbol !== undefined ? { symbol: request.symbol } : {}),
+  });
+}
+
+export interface DeribitOptionContractInput {
+  strike: number;
+  optionType: "call" | "put";
+  openInterest: number;
+  markIv: number;
+  timeToExpiryYears: number;
+}
+
+export interface DeribitGexStrikeNative {
+  strike: number;
+  callGex: number;
+  putGex: number;
+  netGex: number;
+  callOi: number;
+  putOi: number;
+}
+
+export interface DeribitGexProfileNative {
+  currency: string;
+  spotPrice: number;
+  totalNetGex: number;
+  callWallStrike: number;
+  putWallStrike: number;
+  gammaFlipPrice: number | null;
+  zeroGammaZone: { low: number; high: number } | null;
+  strikes: DeribitGexStrikeNative[];
+  contractCount: number;
+  fetchedAtMs: number;
+  totalCallGex: number;
+  totalPutGex: number;
+  totalGrossGamma: number;
+  dealerConvention: "DEALER_LONG_CALLS_SHORT_PUTS" | "DEALER_SHORT_ALL";
+}
+
+export async function computeDeribitGexProfileNative(request: {
+  currency: string;
+  spotPrice?: number | null;
+  contracts?: DeribitOptionContractInput[] | null;
+  maxDteDays?: number | null;
+  convention?: "DEALER_LONG_CALLS_SHORT_PUTS" | "DEALER_SHORT_ALL" | null;
+}): Promise<DeribitGexProfileNative | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<DeribitGexProfileNative>("compute_deribit_gex_profile", {
+    currency: request.currency,
+    ...(request.spotPrice !== undefined ? { spotPrice: request.spotPrice } : {}),
+    ...(request.contracts !== undefined ? { contracts: request.contracts } : {}),
+    ...(request.maxDteDays !== undefined ? { maxDteDays: request.maxDteDays } : {}),
+    ...(request.convention !== undefined ? { convention: request.convention } : {}),
+  });
+}
+
+export async function fetchAndComputeDeribitGexNative(request: {
+  currency: string;
+  maxDteDays?: number | null;
+  convention?: "DEALER_LONG_CALLS_SHORT_PUTS" | "DEALER_SHORT_ALL" | null;
+}): Promise<DeribitGexProfileNative | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<DeribitGexProfileNative>("fetch_and_compute_deribit_gex", {
+    currency: request.currency,
+    ...(request.maxDteDays !== undefined ? { maxDteDays: request.maxDteDays } : {}),
+    ...(request.convention !== undefined ? { convention: request.convention } : {}),
+  });
+}
+
+export interface OhlcvBarInput {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface IndicatorSpecInput {
+  id: string;
+  kind:
+    | "sma"
+    | "ema"
+    | "wma"
+    | "vwma"
+    | "vwap"
+    | "rsi"
+    | "macd"
+    | "bollinger"
+    | "bb"
+    | "atr"
+    | "stoch"
+    | "stochastic"
+    | "donchian";
+  period?: number;
+  params?: {
+    multiplier?: number | null;
+    fast?: number | null;
+    slow?: number | null;
+    signalPeriod?: number | null;
+    smoothK?: number | null;
+    smoothD?: number | null;
+    utcOffsetMinutes?: number | null;
+    smoothing?: string | null;
+  } | null;
+}
+
+export interface IndicatorPointNative {
+  time: number;
+  value: number | null;
+  upper?: number;
+  lower?: number;
+  signal?: number;
+  histogram?: number;
+}
+
+export interface ComputeIndicatorsResponse {
+  results: Array<{
+    id: string;
+    points: IndicatorPointNative[];
+  }>;
+}
+
+export async function computeIndicatorsNative(request: {
+  bars: OhlcvBarInput[];
+  specs: IndicatorSpecInput[];
+}): Promise<ComputeIndicatorsResponse | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<ComputeIndicatorsResponse>("compute_indicators", {
+    bars: request.bars,
+    specs: request.specs,
+  });
+}
+
+export interface VolumeProfileRowNative {
+  price: number;
+  low: number;
+  high: number;
+  volume: number;
+  buyVolume: number;
+  sellVolume: number;
+}
+
+export interface VolumeProfileResponse {
+  poc: number;
+  vah: number;
+  val: number;
+  totalVolume: number;
+  rows: VolumeProfileRowNative[];
+}
+
+export async function computeVolumeProfileNative(request: {
+  bars: OhlcvBarInput[];
+  bins?: number | null;
+  valueAreaPct?: number | null;
+  tickSize?: number | null;
+}): Promise<VolumeProfileResponse | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<VolumeProfileResponse>("compute_volume_profile", {
+    bars: request.bars,
+    ...(request.bins !== undefined ? { bins: request.bins } : {}),
+    ...(request.valueAreaPct !== undefined ? { valueAreaPct: request.valueAreaPct } : {}),
+    ...(request.tickSize !== undefined ? { tickSize: request.tickSize } : {}),
+  });
+}
+
+export interface OrderFlowTradeInput {
+  price: number;
+  qty: number;
+  isBuyerMaker: boolean;
+  tsMs: number;
+}
+
+export interface OrderFlowResponse {
+  totalBuyVol: number;
+  totalSellVol: number;
+  delta: number;
+  cvdSeries: Array<{
+    timestamp: number;
+    endTimestamp: number;
+    buyVolume: number;
+    sellVolume: number;
+    delta: number;
+    tradeCount: number;
+    value: number;
+  }>;
+  bigTrades: Array<{
+    tsMs: number;
+    price: number;
+    qty: number;
+    side: "buy" | "sell";
+    notionalUsd: number;
+  }>;
+  absorptionSignals: Array<{
+    timestamp: number;
+    side: "buy" | "sell";
+    buyVolume: number;
+    sellVolume: number;
+    delta: number;
+    priceRange: number;
+    notional: number;
+    tradeCount: number;
+  }>;
+}
+
+export async function computeOrderFlowNative(request: {
+  trades: OrderFlowTradeInput[];
+  bucketMs?: number | null;
+  bigTradeUsdThreshold?: number | null;
+}): Promise<OrderFlowResponse | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<OrderFlowResponse>("compute_order_flow", {
+    trades: request.trades,
+    ...(request.bucketMs !== undefined ? { bucketMs: request.bucketMs } : {}),
+    ...(request.bigTradeUsdThreshold !== undefined ? { bigTradeUsdThreshold: request.bigTradeUsdThreshold } : {}),
   });
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { MarketStream } from "@/hooks/use-market-stream";
 import type { ContractMetadata, DepthEvent } from "@/lib/market/types";
 import { buildOrderFlowContext, ORDER_FLOW_INPUTS, ORDER_FLOW_LAYERS, sanitizeOrderFlowSettings, type OrderFlowContextSettings } from "@/lib/market/order-flow-context";
@@ -59,16 +59,135 @@ function FlowTable({ headings, children }: { headings: string[]; children: React
   return <div className="max-h-56 overflow-auto"><table><thead><tr>{headings.map(heading => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 }
 
+export interface DepthHeatmapCell {
+  x: number;
+  y: number;
+  side: "buy" | "sell";
+  alpha: number;
+}
+
+export interface DepthHeatmapModel {
+  width: number;
+  height: number;
+  low: number;
+  high: number;
+  maximum: number;
+  first: number;
+  last: number;
+  cells: DepthHeatmapCell[];
+}
+
+export function buildDepthHeatmapModel(
+  frames: readonly DepthEvent[],
+  width = 500,
+  height = 175,
+): DepthHeatmapModel | null {
+  const validFrames = frames
+    .filter(frame => Number.isFinite(frame.timestamp))
+    .map(frame => ({
+      timestamp: frame.timestamp,
+      levels: frame.levels.filter(
+        level =>
+          Number.isFinite(level.price) &&
+          level.price > 0 &&
+          Number.isFinite(level.size) &&
+          level.size > 0,
+      ),
+    }))
+    .filter(frame => frame.levels.length > 0);
+  if (!validFrames.length) return null;
+
+  let low = Infinity;
+  let high = -Infinity;
+  let maximum = 0;
+  let first = validFrames[0].timestamp;
+  let last = validFrames[0].timestamp;
+  for (const frame of validFrames) {
+    if (frame.timestamp < first) first = frame.timestamp;
+    if (frame.timestamp > last) last = frame.timestamp;
+    for (const level of frame.levels) {
+      if (level.price < low) low = level.price;
+      if (level.price > high) high = level.price;
+      if (level.size > maximum) maximum = level.size;
+    }
+  }
+  const xScale = (timestamp: number) => 55 + ((timestamp - first) / Math.max(1, last - first)) * (width - 65);
+  const yScale = (price: number) => 145 - ((price - low) / Math.max(Number.EPSILON, high - low)) * (height - 45);
+  const cells: DepthHeatmapCell[] = [];
+  for (const frame of validFrames) {
+    const x = xScale(frame.timestamp);
+    for (const level of frame.levels) {
+      cells.push({
+        x,
+        y: yScale(level.price) - 1,
+        side: level.side,
+        alpha: maximum > 0 ? 0.15 + 0.85 * (level.size / maximum) : 0,
+      });
+    }
+  }
+  return { width, height, low, high, maximum, first, last, cells };
+}
+
 export function DepthHeatmap({ frames }: { frames: readonly DepthEvent[] }) {
-  const levels = frames.flatMap(frame => frame.levels), prices = levels.map(level => level.price);
-  if (!levels.length) return <p role="status">Unavailable: no observed price levels.</p>;
-  const low = Math.min(...prices), high = Math.max(...prices), maximum = Math.max(...levels.map(level => level.size));
-  const first = frames[0].timestamp, last = frames.at(-1)!.timestamp;
-  const x = (timestamp: number) => 55 + (timestamp - first) / Math.max(1, last - first) * 435;
-  const y = (price: number) => 145 - (price - low) / Math.max(Number.EPSILON, high - low) * 130;
-  return <svg viewBox="0 0 500 175" role="img" aria-label="Actual observed L2 snapshots, price versus UTC source time" className="w-full bg-background">
-    <text x="2" y="16" fill="currentColor" fontSize="9">{number(high)}</text><text x="2" y="145" fill="currentColor" fontSize="9">{number(low)}</text>
-    {frames.flatMap(frame => frame.levels.map(level => <rect key={`${frame.sequence}:${level.side}:${level.price}`} x={x(frame.timestamp)} y={y(level.price) - 1} width="2" height="2" fill={level.side === "buy" ? "#38bdf8" : "#fb7185"} opacity={maximum ? .15 + .85 * level.size / maximum : 0}><title>{time(frame.timestamp)} UTC · {level.side} {level.price} × {level.size}</title></rect>))}
-    <text x="55" y="169" fill="currentColor" fontSize="9">{time(first)} UTC</text><text x="490" y="169" textAnchor="end" fill="currentColor" fontSize="9">{time(last)} UTC</text>
-  </svg>;
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const model = useMemo(() => buildDepthHeatmapModel(frames, 500, 175), [frames]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !model) return;
+
+    const draw = () => {
+      const rect = canvas.getBoundingClientRect();
+      const cssWidth = rect.width > 0 ? rect.width : model.width;
+      const cssHeight = rect.height > 0 ? rect.height : model.height;
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      const pixelW = Math.round(cssWidth * dpr);
+      const pixelH = Math.round(cssHeight * dpr);
+      if (canvas.width !== pixelW || canvas.height !== pixelH) {
+        canvas.width = pixelW;
+        canvas.height = pixelH;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      ctx.save();
+      ctx.scale((cssWidth * dpr) / model.width, (cssHeight * dpr) / model.height);
+      ctx.clearRect(0, 0, model.width, model.height);
+
+      for (const cell of model.cells) {
+        ctx.globalAlpha = cell.alpha;
+        ctx.fillStyle = cell.side === "buy" ? "#38bdf8" : "#fb7185";
+        ctx.fillRect(cell.x, cell.y, 2, 2);
+      }
+
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = '10px var(--font-geist-mono, ui-monospace, monospace)';
+      ctx.textAlign = "left";
+      ctx.fillText(number(model.high), 2, 16);
+      ctx.fillText(number(model.low), 2, 145);
+      ctx.fillText(`${time(model.first)} UTC`, 55, 169);
+      ctx.textAlign = "right";
+      ctx.fillText(`${time(model.last)} UTC`, 490, 169);
+      ctx.restore();
+    };
+
+    draw();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [model]);
+
+  if (!model) return <p role="status">Unavailable: no observed price levels.</p>;
+  return (
+    <canvas
+      ref={canvasRef}
+      width={model.width}
+      height={model.height}
+      role="img"
+      aria-label="Actual observed L2 snapshots, price versus UTC source time"
+      className="w-full h-[175px] block bg-background"
+    />
+  );
 }

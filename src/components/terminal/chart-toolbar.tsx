@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import {
   AreaChart,
   BarChart3,
@@ -77,6 +77,46 @@ export function ChartToolbar(props: Props) {
   }, []);
   const visibleProviders = hideCoinbase ? PROVIDERS.filter(p => p.id !== "coinbase") : PROVIDERS;
 
+  const focusMenuItem = (container: HTMLElement | null, targetIndex?: number) => {
+    if (!container) return;
+    const items = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)'));
+    if (!items.length) return;
+    if (targetIndex !== undefined) {
+      items[(targetIndex + items.length) % items.length]?.focus();
+      return;
+    }
+    const checked = items.find(item => item.getAttribute("aria-checked") === "true");
+    (checked ?? items[0]).focus();
+  };
+
+  const handleMenuKeyDown = (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    triggerRef: RefObject<HTMLButtonElement | null>,
+    closeMenu: () => void,
+  ) => {
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)'));
+    if (!items.length) return;
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      items[(currentIndex + 1) % items.length]?.focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      items[(currentIndex <= 0 ? items.length - 1 : currentIndex - 1)]?.focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+      triggerRef.current?.focus();
+    }
+  };
+
   return (
     <div className="zt-chart-toolbar" aria-label="Chart controls" onKeyDownCapture={event => {
       if (event.key !== "Escape" || (!showProviderMenu && !showLayoutMenu)) return;
@@ -150,6 +190,7 @@ export function ChartToolbar(props: Props) {
             <PopoverTrigger asChild><button
               type="button"
               ref={providerButtonRef}
+              aria-haspopup="menu"
               aria-expanded={showProviderMenu}
               className={cn(
                 "hover:underline cursor-pointer flex items-center gap-1",
@@ -158,10 +199,20 @@ export function ChartToolbar(props: Props) {
               title="Click to switch market data provider"
             >
               <span>{props.providerLabel}</span>
-              <span className="text-[8px] opacity-70">▼</span>
+              <span className="text-[10px] opacity-70">▼</span>
             </button></PopoverTrigger>
-            <PopoverContent align="start" className="zt-chart-toolbar-menu w-auto min-w-[156px] p-1">
-                <div className="px-2 py-1 text-[9px] text-[#8d88a0] border-b border-white/[0.08] uppercase tracking-[0.12em] font-semibold">
+            <PopoverContent
+              align="start"
+              role="menu"
+              aria-label="Market data providers"
+              onOpenAutoFocus={event => {
+                event.preventDefault();
+                focusMenuItem(event.currentTarget as HTMLElement);
+              }}
+              onKeyDown={event => handleMenuKeyDown(event, providerButtonRef, () => setShowProviderMenu(false))}
+              className="zt-chart-toolbar-menu w-auto min-w-[156px] p-1"
+            >
+                <div className="px-2 py-1 text-[10px] text-[#a5a0b8] border-b border-white/[0.08] uppercase tracking-[0.12em] font-semibold">
                   Providers
                 </div>
                 {visibleProviders.map((prov) => {
@@ -172,9 +223,12 @@ export function ChartToolbar(props: Props) {
                     <button
                       key={prov.id}
                       type="button"
+                      role="menuitemradio"
+                      aria-checked={isSelected}
                       onClick={() => {
                         props.onProviderChange?.(prov.id);
                         setShowProviderMenu(false);
+                        providerButtonRef.current?.focus();
                       }}
                       className={cn(
                         "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center justify-between gap-2",
@@ -212,6 +266,7 @@ export function ChartToolbar(props: Props) {
             <PopoverTrigger asChild><button
               type="button"
               ref={layoutButtonRef}
+              aria-haspopup="menu"
               aria-expanded={showLayoutMenu}
               className={cn(
                 "zt-chart-toolbar-button flex items-center gap-1 px-1.5",
@@ -224,17 +279,30 @@ export function ChartToolbar(props: Props) {
               {currentLayout === "2v" && <Rows2 className="h-3 w-3" />}
               {currentLayout === "3" && <Grid2X2 className="h-3 w-3" />}
               {currentLayout === "4" && <Grid2X2 className="h-3 w-3" />}
-              <span className="text-[9px] uppercase font-mono">{currentLayout}</span>
+              <span className="text-[10px] uppercase font-mono">{currentLayout}</span>
             </button></PopoverTrigger>
-            <PopoverContent align="end" className="zt-chart-toolbar-menu w-auto min-w-[172px] p-1">
-                <div className="px-2 py-1 text-[9px] text-[#8d88a0] border-b border-white/[0.08] uppercase tracking-[0.12em] font-semibold">
+            <PopoverContent
+              align="end"
+              role="menu"
+              aria-label="Multi-Chart Layout Grid"
+              onOpenAutoFocus={event => {
+                event.preventDefault();
+                focusMenuItem(event.currentTarget as HTMLElement);
+              }}
+              onKeyDown={event => handleMenuKeyDown(event, layoutButtonRef, () => setShowLayoutMenu(false))}
+              className="zt-chart-toolbar-menu w-auto min-w-[172px] p-1"
+            >
+                <div className="px-2 py-1 text-[10px] text-[#a5a0b8] border-b border-white/[0.08] uppercase tracking-[0.12em] font-semibold">
                   Multi-Chart Grid
                 </div>
                 <button
                   type="button"
+                  role="menuitemradio"
+                  aria-checked={currentLayout === "1"}
                   onClick={() => {
                     props.onLayoutChange?.("1");
                     setShowLayoutMenu(false);
+                    layoutButtonRef.current?.focus();
                   }}
                   className={cn(
                     "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
@@ -246,9 +314,12 @@ export function ChartToolbar(props: Props) {
                 </button>
                 <button
                   type="button"
+                  role="menuitemradio"
+                  aria-checked={currentLayout === "2h"}
                   onClick={() => {
                     props.onLayoutChange?.("2h");
                     setShowLayoutMenu(false);
+                    layoutButtonRef.current?.focus();
                   }}
                   className={cn(
                     "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
@@ -260,9 +331,12 @@ export function ChartToolbar(props: Props) {
                 </button>
                 <button
                   type="button"
+                  role="menuitemradio"
+                  aria-checked={currentLayout === "2v"}
                   onClick={() => {
                     props.onLayoutChange?.("2v");
                     setShowLayoutMenu(false);
+                    layoutButtonRef.current?.focus();
                   }}
                   className={cn(
                     "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
@@ -274,9 +348,12 @@ export function ChartToolbar(props: Props) {
                 </button>
                 <button
                   type="button"
+                  role="menuitemradio"
+                  aria-checked={currentLayout === "3"}
                   onClick={() => {
                     props.onLayoutChange?.("3");
                     setShowLayoutMenu(false);
+                    layoutButtonRef.current?.focus();
                   }}
                   className={cn(
                     "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
@@ -288,9 +365,12 @@ export function ChartToolbar(props: Props) {
                 </button>
                 <button
                   type="button"
+                  role="menuitemradio"
+                  aria-checked={currentLayout === "4"}
                   onClick={() => {
                     props.onLayoutChange?.("4");
                     setShowLayoutMenu(false);
+                    layoutButtonRef.current?.focus();
                   }}
                   className={cn(
                     "w-full text-left px-2 py-1.5 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center gap-2",
