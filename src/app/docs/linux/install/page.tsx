@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Installing ZTerminal on Linux — Documentation",
   description:
-    "Install ZTerminal 0.2.1 (.deb, amd64) on Debian-based Linux, verify the SHA-256 checksum, launch the workstation, and understand first-run Python setup.",
+    "Install ZTerminal 0.2.4 (.deb, amd64) on Debian-based Linux, verify the SHA-256 checksum, launch the workstation, and understand first-run Python setup.",
 };
 
 export default function LinuxInstallationGuide() {

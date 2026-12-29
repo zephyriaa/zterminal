@@ -190,11 +190,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          DEB_PATH="$(ls release-assets/*.deb | head -n 1)"
+          DEB_PATH="$(find release-assets -type f -name '*.deb' | head -n 1)"
           DEB_FILE="$(basename "$DEB_PATH")"
-          APPIMAGE_PATH="$(ls release-assets/*.AppImage | head -n 1)"
+          APPIMAGE_PATH="$(find release-assets -type f -name '*.AppImage' | head -n 1)"
           APPIMAGE_FILE="$(basename "$APPIMAGE_PATH")"
-          (cd release-assets && sha256sum "$DEB_FILE" > "${DEB_FILE}.sha256" && sha256sum "$APPIMAGE_FILE" > "${APPIMAGE_FILE}.sha256")
+          test -n "$DEB_PATH" && test -n "$APPIMAGE_PATH"
+          (cd "$(dirname "$DEB_PATH")" && sha256sum "$DEB_FILE") > "release-assets/${DEB_FILE}.sha256"
+          (cd "$(dirname "$APPIMAGE_PATH")" && sha256sum "$APPIMAGE_FILE") > "release-assets/${APPIMAGE_FILE}.sha256"
           NOTES_ARGS=()
           if [ -f "docs/releases/${TAG}.md" ]; then
             NOTES_ARGS=(--notes-file "docs/releases/${TAG}.md")
