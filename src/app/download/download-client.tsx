@@ -298,12 +298,20 @@ export function DownloadClient({
             </div>
             <div className={styles.commandBox}>
               <div className={styles.commandHeader}>
-                <span>Install package</span>
+                <span>Install / Upgrade package</span>
                 <CopyButton value={installCmd} label="Copy apt install command" />
               </div>
               <code>{installCmd}</code>
             </div>
           </div>
+          <p className={styles.notesTitle} style={{ marginTop: "12px", fontWeight: 400 }}>
+            <strong>Upgrade &amp; rollback:</strong> Re-run <code>sudo apt install ./{linuxFilename}</code> to upgrade in place; run <code>sudo apt remove zterminal-desktop</code> to remove the binary while preserving local workspaces in <code>~/.local/share/com.zterminal.workstation/</code>.{" "}
+            Licensed under{" "}
+            <a href="https://github.com/zephyriaa/zterminal/blob/main/LICENSE" target="_blank" rel="noreferrer" className={styles.textLink}>
+              ZTerminal Source-Available License 1.1 ↗
+            </a>{" "}
+            (free for personal trading &amp; private evaluation; commercial/redistribution/hosting restricted).
+          </p>
 
           {knownIssues.length > 0 && (
             <div className={styles.notesBlock}>
@@ -448,6 +456,64 @@ export function DownloadClient({
             Open Web Terminal
             <span aria-hidden="true">↗</span>
           </Link>
+        </div>
+      </section>
+
+      {/* FREE ACCESS & DATA MATRIX */}
+      <section
+        id="matrix"
+        data-public-reveal="content"
+        className={styles.releaseCard}
+        aria-labelledby="matrix-heading"
+      >
+        <div className={styles.cardHeader}>
+          <div className={styles.cardHeaderCopy}>
+            <TechnicalEyebrow>Access &amp; Entitlements</TechnicalEyebrow>
+            <h2 id="matrix-heading" className={styles.cardTitle}>
+              Free Access &amp; Data Matrix
+            </h2>
+            <p className={styles.cardLead}>
+              Core charting, local replay, studies, workspaces, and Python research require no
+              ZTerminal subscription ($0 platform core). Exchange, broker, and market-data vendor
+              fees or entitlements remain separate.
+            </p>
+          </div>
+        </div>
+        <div style={{ overflowX: "auto", marginTop: "16px" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px", textAlign: "left" }}>
+            <thead>
+              <tr style={{ borderBottom: "1px solid var(--public-line)", color: "var(--public-muted)" }}>
+                <th style={{ padding: "10px 12px" }}>Surface</th>
+                <th style={{ padding: "10px 12px" }}>Offline workflows</th>
+                <th style={{ padding: "10px 12px" }}>Feed requirements</th>
+                <th style={{ padding: "10px 12px" }}>External entitlements</th>
+                <th style={{ padding: "10px 12px" }}>Tested OS / status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style={{ borderBottom: "1px solid var(--public-line)" }}>
+                <td style={{ padding: "10px 12px", fontWeight: 600 }}>Browser Web Terminal</td>
+                <td style={{ padding: "10px 12px" }}>128h synthetic sample, archived report, IndexedDB workspaces</td>
+                <td style={{ padding: "10px 12px" }}>Public crypto REST/WS (opt-in live mode)</td>
+                <td style={{ padding: "10px 12px" }}>None for public crypto; vendor terms apply</td>
+                <td style={{ padding: "10px 12px" }}>Live · Chromium / modern browsers</td>
+              </tr>
+              <tr style={{ borderBottom: "1px solid var(--public-line)" }}>
+                <td style={{ padding: "10px 12px", fontWeight: 600 }}>Linux Desktop (.deb)</td>
+                <td style={{ padding: "10px 12px" }}>Full sample, SQLite workspaces, local paper &amp; Python engine</td>
+                <td style={{ padding: "10px 12px" }}>Public crypto feeds; optional local recordings</td>
+                <td style={{ padding: "10px 12px" }}>User-authorized for equities/CME/MBO</td>
+                <td style={{ padding: "10px 12px" }}>Preview · Debian 13, Ubuntu 24.04 (amd64)</td>
+              </tr>
+              <tr>
+                <td style={{ padding: "10px 12px", fontWeight: 600 }}>Paired Helper (127.0.0.1)</td>
+                <td style={{ padding: "10px 12px" }}>Local Python/vectorbt backtests, validation, Monte Carlo</td>
+                <td style={{ padding: "10px 12px" }}>Captured candle datasets or local CSV/imports</td>
+                <td style={{ padding: "10px 12px" }}>Zero server compute; local user hardware</td>
+                <td style={{ padding: "10px 12px" }}>Preview · Python 3.12+ isolated .venv</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
     </>

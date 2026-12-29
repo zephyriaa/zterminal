@@ -11,7 +11,12 @@ import type { DataStatus, DepthEvent, DepthLevel, DerivativesEvent, FeedHealth, 
 import { acceptsStreamEvent, freshFeedHealth, gatewayMatches, streamSymbol, type GatewayState } from "@/lib/market/provenance";
 import { CONTRACTS } from "@/lib/market/contracts";
 import { useWorkspace } from "@/stores/workspace";
+import { useResearch } from "@/stores/research";
 import { acquireOrderFlowSession, type OrderFlowSession } from "@/lib/market/order-flow-session";
+
+export function resolveMarketStreamEnabled(isArchived: boolean, explicit?: boolean): boolean {
+  return explicit ?? !isArchived;
+}
 
 type StreamState = "connected" | "connecting" | "reconnecting" | "stale" | "degraded" | "unavailable" | "disconnected";
 const streamTypes = ["trade", "quote", "depth", "derivatives", "liquidation"] as const;
@@ -227,9 +232,11 @@ export interface MarketStream {
   nativeSymbol: string | null; canonicalSymbol: string | null; product: "future" | "perpetual" | "equity" | "index" | null; integrity: "simulated" | "provider-stream" | "unavailable"; sourceTimestamp?: number; retrievedAt?: number; reason?: string; streamReason?: string;
 }
 
-export function useMarketStream(symbol: string, options?: { trades?: number; depth?: boolean; liquidations?: number }) {
+export function useMarketStream(symbol: string, options?: { trades?: number; depth?: boolean; liquidations?: number; enabled?: boolean }) {
   const provider = useWorkspace(state => state.marketProvider);
   const workspaceId = useWorkspace(state => state.activeWorkspaceId);
+  const isArchived = useResearch(state => Boolean(state.chartResult));
+  const streamEnabled = resolveMarketStreamEnabled(isArchived, options?.enabled);
   const tradeCap = options?.trades ?? 60, wantDepth = options?.depth ?? true, liquidationCap = options?.liquidations ?? 60;
   const native = streamSymbol(symbol, provider), key = `${provider}:${native}`;
   const [identity, setIdentity] = useState<string | null>(null);
@@ -246,8 +253,30 @@ export function useMarketStream(symbol: string, options?: { trades?: number; dep
   const health = provider === "mock" ? sharedHealth : freshFeedHealth(sharedHealth, Math.max(now, observation.now));
   const [gateway, setGateway] = useState(latestGatewayState);
   const acceptingTrades = useRef(false);
-  useEffect(() => { stateSubscribers.add(setGateway); setGateway(latestGatewayState); return () => { stateSubscribers.delete(setGateway); releaseSocket(); }; }, []);
   useEffect(() => {
+    if (!streamEnabled) {
+      releaseSocket();
+      return;
+    }
+    stateSubscribers.add(setGateway);
+    setGateway(latestGatewayState);
+    return () => {
+      stateSubscribers.delete(setGateway);
+      releaseSocket();
+    };
+  }, [streamEnabled]);
+  useEffect(() => {
+    if (!streamEnabled) {
+      acceptingTrades.current = false;
+      setIdentity(null);
+      setObservations(null);
+      setQuote(null);
+      setDerivatives(null);
+      setDerivativesHistory([]);
+      setLiquidations([]);
+      setHealth(null);
+      return;
+    }
     const activeSocket = ensureSocket(), epoch = generation;
     acceptingTrades.current = provider === "mock";
     setIdentity(`${workspaceId}:${key}`); setQuote(null); setDerivatives(null); setDerivativesHistory([]); setLiquidations([]); setHealth(null);
@@ -323,21 +352,22 @@ export function useMarketStream(symbol: string, options?: { trades?: number; dep
     };
     requestHealth(); const timer = window.setInterval(requestHealth, 2000);
     return () => { active = false; quoteBuffer.destroy(); derivativesBuffer.destroy(); liquidationBuffer.destroy(); stateSubscribers.delete(invalidate); document.removeEventListener("visibilitychange", visible); window.clearInterval(timer); for (const remove of removers) remove(); owner.release(); releaseSocket(); };
-  }, [key, native, provider, workspaceId, tradeCap, wantDepth, liquidationCap]);
+  }, [key, native, provider, workspaceId, tradeCap, wantDepth, liquidationCap, streamEnabled]);
   const view = gatewayView(gateway, provider);
-  const current = identity === `${workspaceId}:${key}` && gatewayMatches(provider, gateway);
+  const current = streamEnabled && identity === `${workspaceId}:${key}` && gatewayMatches(provider, gateway);
   const connected = current && !["reconnecting", "disconnected", "unavailable"].includes(view.state);
   const tradesReady = connected && (provider === "mock" || (health?.streams?.trades.state ?? health?.state) === "LIVE");
   const depthReady = connected && (provider === "mock" || (health?.streams?.depth.state ?? health?.state) === "LIVE");
   const ready = wantDepth ? tradesReady && depthReady : tradesReady;
-  useEffect(() => { acceptingTrades.current = tradesReady; }, [tradesReady]);
-  const dataStatus = !native ? "UNAVAILABLE" : tradesReady || (wantDepth && depthReady) ? provider === "mock" ? "SIMULATED" : ready ? "LIVE" : "DEGRADED" : view.dataStatus === "LIVE" && !ready ? health?.state === "STALE" ? "STALE" : health?.state === "UNAVAILABLE" ? "UNAVAILABLE" : health?.state === "DEGRADED" || health?.state === "GAP_DETECTED" ? "DEGRADED" : "DISCONNECTED" : view.dataStatus;
-  const state: StreamState = !native ? "unavailable" : tradesReady || (wantDepth && depthReady) ? "connected" : dataStatus === "STALE" ? "stale" : dataStatus === "DEGRADED" ? "degraded" : view.state === "connected" && !ready ? "connecting" : view.state;
-  const resolvedReason = !native ? "No supported native instrument mapping" : ready ? health?.reason : health?.reason ?? view.reason ?? (!ready ? "Waiting for matching instrument data and health" : undefined);
+  useEffect(() => { acceptingTrades.current = streamEnabled && tradesReady; }, [streamEnabled, tradesReady]);
+  const dataStatus = !streamEnabled ? "DISCONNECTED" : !native ? "UNAVAILABLE" : tradesReady || (wantDepth && depthReady) ? provider === "mock" ? "SIMULATED" : ready ? "LIVE" : "DEGRADED" : view.dataStatus === "LIVE" && !ready ? health?.state === "STALE" ? "STALE" : health?.state === "UNAVAILABLE" ? "UNAVAILABLE" : health?.state === "DEGRADED" || health?.state === "GAP_DETECTED" ? "DEGRADED" : "DISCONNECTED" : view.dataStatus;
+  const state: StreamState = !streamEnabled ? "disconnected" : !native ? "unavailable" : tradesReady || (wantDepth && depthReady) ? "connected" : dataStatus === "STALE" ? "stale" : dataStatus === "DEGRADED" ? "degraded" : view.state === "connected" && !ready ? "connecting" : view.state;
+  const resolvedReason = !streamEnabled ? "Offline archive active — switch to live to connect" : !native ? "No supported native instrument mapping" : ready ? health?.reason : health?.reason ?? view.reason ?? (!ready ? "Waiting for matching instrument data and health" : undefined);
   useEffect(() => {
+    if (!streamEnabled) return;
     const workspace = useWorkspace.getState();
     if (native && streamSymbol(workspace.symbol, provider) === native) workspace.setConnection({ state, dataStatus, provider, environment: provider === "mock" ? "simulation" : "live" });
-  }, [native, provider, state, dataStatus]);
+  }, [native, provider, state, dataStatus, streamEnabled]);
   return {
     trades: tradesReady ? observedTrades : emptyTrades, lastTrade: tradesReady ? observedTrades.at(-1) ?? null : null, quote: tradesReady || depthReady ? quote : null, depth: depthReady ? observation.depth?.levels ?? [] : [], depthSnapshot: depthReady ? observation.depth : null,
     tradeStatus: tradesReady ? provider === "mock" ? "SIMULATED" : "LIVE" : "UNAVAILABLE", depthStatus: !wantDepth ? "DISCONNECTED" : depthReady ? provider === "mock" ? "SIMULATED" : "LIVE" : "UNAVAILABLE", observations: current ? observations : null, observation: current && observations ? observation : undefined,

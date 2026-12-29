@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://zterminal.dpdns.org"),
   title: "ZTerminal — Web Trading Terminal & Linux Desktop Preview",
   description:
-    "See Further. Guess Less. Quantitative charting, order flow context, and local Python backtesting in your browser or the ZTerminal 0.2.1 Linux desktop preview.",
+    "Market charts, order flow and local Python backtesting in your browser or the ZTerminal 0.2.1 Linux desktop preview.",
   keywords: [
     "Z Terminal",
     "quantitative trading",

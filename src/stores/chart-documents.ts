@@ -32,7 +32,7 @@ type State = {
   setOverlay: (id: string, overlay: ChartOverlayInstance, seed?: DocumentSeed) => void;
   removeOverlay: (id: string, overlayId: string) => void;
   findDocumentByScope: (workspaceId: string, chartId: string, provider: string, canonicalSymbol: string) => ChartDocument | undefined;
-  createDrawing: (id: string, type: DrawingType, anchors: DrawingAnchor[], style?: Partial<DrawingStyle>) => string | null;
+  createDrawing: (id: string, type: DrawingType, anchors: DrawingAnchor[], style?: Partial<DrawingStyle>, seed?: DocumentSeed) => string | null;
   updateDrawing: (id: string, drawingId: string, patch: DrawingPatch) => void;
   deleteDrawing: (id: string, drawingId: string) => void;
   duplicateDrawing: (id: string, drawingId: string) => string | null;
@@ -171,14 +171,31 @@ export const useChartDocuments = create<State>()(persist((set, get) => ({
       doc.instrument.nativeSymbol.replace(/[-_]/g, "").replace(/SWAP$/i, "").toUpperCase() === target,
     );
   },
-  createDrawing: (id, type, anchors, style) => {
-    const document = get().documents[id];
-    if (!document || (type === "polyline" ? anchors.length < 2 : anchors.length !== drawingAnchorCount(type))) return null;
+  createDrawing: (id, type, anchors, style, seed) => {
+    const expected = drawingAnchorCount(type);
+    if (type === "polyline" ? anchors.length < 2 : anchors.length !== expected) return null;
+    const existing = get().documents[id];
+    let targetDoc = existing;
+    if (!targetDoc) {
+      if (!seed) return null;
+      const created = createChartDocument(seed);
+      // Reject mismatched keys rather than storing an un-rehydratable record that merge() drops.
+      if (created.id !== id) return null;
+      targetDoc = created;
+    }
     const drawingId = crypto.randomUUID();
     const now = Date.now();
-    const drawing = sanitizeDrawing({ schemaVersion: 1, id: drawingId, type, instrument: document.instrument, chartId: document.chartId, anchors, style: { ...defaultDrawingStyle(type), ...style }, visibility: { timeframes: "all" }, locked: false, hidden: false, zOrder: Math.max(0, ...document.drawings.map(item => item.zOrder)) + 1, createdAt: now, updatedAt: now }, document);
+    const drawing = sanitizeDrawing({ schemaVersion: 1, id: drawingId, type, instrument: targetDoc.instrument, chartId: targetDoc.chartId, anchors, style: { ...defaultDrawingStyle(type), ...style }, visibility: { timeframes: "all" }, locked: false, hidden: false, zOrder: Math.max(0, ...targetDoc.drawings.map(item => item.zOrder)) + 1, createdAt: now, updatedAt: now }, targetDoc);
     if (!drawing) return null;
-    set(state => drawingChange(state, id, [...state.documents[id].drawings, drawing]));
+    set(state => {
+      const current = state.documents[id] ?? targetDoc!;
+      const history = state.drawingHistory[id] ?? { past: [], future: [] };
+      const drawings = [...current.drawings, drawing];
+      return {
+        documents: { ...state.documents, [id]: { ...current, drawings, updatedAt: Date.now() } },
+        drawingHistory: { ...state.drawingHistory, [id]: { past: [...history.past, current.drawings].slice(-100), future: [] } },
+      };
+    });
     return drawingId;
   },
   updateDrawing: (id, drawingId, patch) => set(state => {

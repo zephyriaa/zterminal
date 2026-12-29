@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -59,6 +60,71 @@ fn focus_or_recreate_primary_window<R: Runtime>(app: &AppHandle<R>) {
     {
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+pub fn should_initialize_tray_with_env(
+    disable_env: Option<&str>,
+    display: Option<&str>,
+    wayland: Option<&str>,
+    dbus: Option<&str>,
+    lib_search_dirs: &[PathBuf],
+) -> Result<(), String> {
+    if disable_env.is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE")) {
+        return Err("disabled via ZTERMINAL_DISABLE_TRAY".to_string());
+    }
+    let has_display = display.is_some_and(|v| !v.trim().is_empty())
+        || wayland.is_some_and(|v| !v.trim().is_empty());
+    if !has_display {
+        return Err("no graphical display (DISPLAY or WAYLAND_DISPLAY) detected".to_string());
+    }
+    if !dbus.is_some_and(|v| !v.trim().is_empty()) {
+        return Err("DBUS_SESSION_BUS_ADDRESS is not set".to_string());
+    }
+    let has_lib = lib_search_dirs.iter().any(|dir| {
+        dir.join("libayatana-appindicator3.so.1").exists()
+            || dir.join("libappindicator3.so.1").exists()
+    });
+    if !has_lib {
+        return Err(
+            "neither libayatana-appindicator3.so.1 nor libappindicator3.so.1 found".to_string(),
+        );
+    }
+    Ok(())
+}
+
+pub fn should_initialize_tray() -> Result<(), String> {
+    let disable_env = std::env::var("ZTERMINAL_DISABLE_TRAY").ok();
+    #[cfg(target_os = "linux")]
+    {
+        let display = std::env::var("DISPLAY").ok();
+        let wayland = std::env::var("WAYLAND_DISPLAY").ok();
+        let dbus = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok();
+        let mut search_dirs: Vec<PathBuf> = std::env::var_os("LD_LIBRARY_PATH")
+            .map(|val| std::env::split_paths(&val).collect())
+            .unwrap_or_default();
+        for standard in [
+            "/usr/lib/x86_64-linux-gnu",
+            "/usr/lib/aarch64-linux-gnu",
+            "/usr/lib64",
+            "/usr/lib",
+        ] {
+            search_dirs.push(PathBuf::from(standard));
+        }
+        should_initialize_tray_with_env(
+            disable_env.as_deref(),
+            display.as_deref(),
+            wayland.as_deref(),
+            dbus.as_deref(),
+            &search_dirs,
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        if disable_env.is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE")) {
+            return Err("disabled via ZTERMINAL_DISABLE_TRAY".to_string());
+        }
+        Ok(())
     }
 }
 
@@ -159,5 +225,61 @@ mod tests {
             format_market_status(3, 2, 1),
             "Market Feeds: 2 live, 1 degraded (3 active)"
         );
+    }
+
+    #[test]
+    fn tray_preflight_respects_disable_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("libayatana-appindicator3.so.1"), b"").unwrap();
+        let err = should_initialize_tray_with_env(
+            Some("1"),
+            Some(":0"),
+            None,
+            Some("unix:path=/tmp/bus"),
+            &[dir.path().to_path_buf()],
+        )
+        .unwrap_err();
+        assert!(err.contains("ZTERMINAL_DISABLE_TRAY"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn tray_preflight_requires_display_dbus_and_appindicator_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing_display = should_initialize_tray_with_env(
+            None,
+            None,
+            None,
+            Some("unix:path=/tmp/bus"),
+            &[dir.path().to_path_buf()],
+        );
+        assert!(missing_display.is_err());
+
+        let missing_dbus = should_initialize_tray_with_env(
+            None,
+            Some(":0"),
+            None,
+            None,
+            &[dir.path().to_path_buf()],
+        );
+        assert!(missing_dbus.is_err());
+
+        let missing_lib = should_initialize_tray_with_env(
+            None,
+            Some(":0"),
+            None,
+            Some("unix:path=/tmp/bus"),
+            &[dir.path().to_path_buf()],
+        );
+        assert!(missing_lib.is_err());
+
+        std::fs::write(dir.path().join("libayatana-appindicator3.so.1"), b"").unwrap();
+        let ok = should_initialize_tray_with_env(
+            None,
+            None,
+            Some("wayland-0"),
+            Some("unix:path=/tmp/bus"),
+            &[dir.path().to_path_buf()],
+        );
+        assert!(ok.is_ok(), "expected Ok with Wayland + D-Bus + appindicator, got {ok:?}");
     }
 }

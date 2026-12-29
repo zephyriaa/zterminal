@@ -42,7 +42,7 @@ export const captures = {
     height: 920,
     alt: "Actual ZTerminal workspace with an archived BTC/USDT chart beside the Python strategy editor and connected local research Helper",
     label: "BTC/USDT · 1h Research Workspace",
-    context: "Actual workspace · Archived educational example",
+    context: "Actual workspace · Archived Gate BTC/USDT 1h · 2,160 closed bars",
   },
   market: {
     src: "/landing/research-market-35361d77.webp",

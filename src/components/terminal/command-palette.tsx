@@ -26,6 +26,8 @@ import { useWorkspace } from "@/stores/workspace";
 import { useShallow } from "zustand/react/shallow";
 import { isTauriRuntime } from "@/lib/desktop/runtime";
 import { useContractCatalogue } from "@/hooks/use-contract-catalog";
+import { formatCatalogueError } from "@/lib/market/picker-labels";
+import { useResearch } from "@/stores/research";
 import { useWorkspaceDock, type DockPanelId } from "./docking/workspace-dock-controller";
 
 const VIEWS: { id: DockPanelId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -65,7 +67,8 @@ export function CommandPalette() {
       toggleSidebar: s.toggleSidebar,
     })),
   );
-  const catalogue = useContractCatalogue();
+  const archivedChart = useResearch(s => s.chartResult);
+  const catalogue = useContractCatalogue({ enabled: commandOpen && !archivedChart });
 
 
   const openSymbol = (s: string) => {
@@ -94,7 +97,25 @@ export function CommandPalette() {
               )}
             </CommandItem>
           ))}
-          {!catalogue.loading && !catalogue.contracts.length && <CommandItem value="no verified symbols"><span className="text-muted-foreground">{catalogue.error ?? "No verified symbols available"}</span></CommandItem>}
+          {archivedChart && (
+            <CommandItem
+              value="offline sample switch to live chart browse symbols"
+              onSelect={() => {
+                useResearch.setState({ chartResult: null, selectedTrade: null });
+                dock.focusPanel("chart");
+                setCommandOpen(false);
+              }}
+            >
+              <span className="text-[#9ac7e5]">Offline sample active — Switch to live chart to browse symbols</span>
+            </CommandItem>
+          )}
+          {!archivedChart && !catalogue.loading && !catalogue.contracts.length && (
+            <CommandItem value="no verified symbols">
+              <span className="text-muted-foreground">
+                {catalogue.error ? formatCatalogueError(catalogue.error) : "No verified symbols available"}
+              </span>
+            </CommandItem>
+          )}
         </CommandGroup>
         <CommandSeparator />
         <CommandGroup heading="Terminal Sections">

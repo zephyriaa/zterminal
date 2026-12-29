@@ -223,7 +223,10 @@ export default function BacktestingAIGuidePage() {
             <strong>Market Orders &amp; Single Unlevered Position:</strong> The strategy engine processes market fills with direction-aware slippage and fees. Sizing is single-position unlevered (long or short). Pyramiding is disallowed: signals received while holding a position are ignored until an exit or reversal fires.
           </li>
           <li>
-            <strong>Cryptographic Audit Guarantee:</strong> Every run hashes its source code, parameters, observed dataset, and trades with SHA-256 and commits them to a local SQLite database (<code>%LOCALAPPDATA%\ZTerminal\ResearchPreview\research.sqlite3</code>). Results are permanently reproducible.
+            <strong>Cryptographic Audit Guarantee:</strong> Every run hashes its source code, parameters, observed dataset, and trades with SHA-256 and commits them to a local SQLite database —{" "}
+            <span id="linux-archive-path">Linux: <code>~/.local/share/com.zterminal.workstation/research/research.sqlite3</code></span>{" "}
+            · <span id="windows-archive-path">Windows: <code>%LOCALAPPDATA%\ZTerminal\ResearchPreview\research.sqlite3</code></span>.{" "}
+            Hashes verify exact input/output integrity; reproducing a past run also requires retaining those inputs alongside the matching engine version and locked Python dependencies.
           </li>
           <li>
             <strong>20% Out-of-Sample Holdout Discipline:</strong> By default, ZTerminal reserves the final 20% of your chosen date range before Python runs. This ensures you always have untouched forward data for unbiased validation.

@@ -39,7 +39,7 @@ export function WorkspaceDashboard() {
   const [creating, setCreating] = useState(false), [busy, setBusy] = useState(false), [created, setCreated] = useState<string | null>(null);
   const [name, setName] = useState(""), [starter, setStarter] = useState<WorkspaceStarter>("chart"), [provider, setProvider] = useState<DirectVenue>("gateio"), [symbol, setSymbol] = useState("BTCUSDT"), [timeframe, setTimeframe] = useState<WorkspaceSnapshot["timeframe"]>("5m");
   const [renaming, setRenaming] = useState<string | null>(null), [rename, setRename] = useState(""), [deleting, setDeleting] = useState<WorkspaceSummary | null>(null), [skipped, setSkipped] = useState(0);
-  const deleteDialog = useRef<HTMLDialogElement>(null), sequence = useRef(0);
+  const deleteDialog = useRef<HTMLDialogElement>(null), sequence = useRef(0), autoOpenedSample = useRef(false);
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     try {
@@ -127,6 +127,23 @@ export function WorkspaceDashboard() {
       }
     });
   };
+  useEffect(() => {
+    if (autoOpenedSample.current || typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).get("open") !== "sample") return;
+    autoOpenedSample.current = true;
+    void (async () => {
+      setBusy(true); setError("");
+      try {
+        await ensureSampleWorkspace();
+        if (isTauriRuntime()) await openWorkspaceWindow(SAMPLE_WORKSPACE_ID);
+        else window.location.href = workspaceHref(SAMPLE_WORKSPACE_ID);
+      } catch (cause) {
+        setError((cause as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }, []);
   const visible = items.filter(item => `${item.name} ${item.symbol} ${STARTERS[item.starter]?.name ?? ""}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : Math.max(b.lastOpenedAt, b.updatedAt)-Math.max(a.lastOpenedAt, a.updatedAt));
 
   return <div className={styles.page}>

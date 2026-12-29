@@ -39,7 +39,8 @@ export async function restoreWorkspaceRuntime(record: WorkspaceRecord) {
   useStudies.setState({ instances: studies });
   useMultiChart.setState({
     ...s.multiChart,
-    panes: s.multiChart.panes.map((pane) => ({ ...pane, linkGroup: "none" })),
+    syncTimeframe: s.multiChart.syncTimeframe ?? false,
+    panes: s.multiChart.panes.map((pane) => ({ ...pane, linkGroup: pane.linkGroup ?? "none" })),
   });
   await Promise.all([useWorkspace.persist.rehydrate(), useChartDocuments.persist.rehydrate(), useStudies.persist.rehydrate(), useMultiChart.persist.rehydrate()]);
   await recoverResearchDrafts();
@@ -80,7 +81,7 @@ export function workspaceRuntime(initial: WorkspaceRecord, owns: () => boolean, 
       ...record.snapshot, marketProvider: ws.marketProvider, aggregated: ws.aggregated, symbol: ws.symbol, timeframe: ws.timeframe, timezone: ws.timezone,
       view: ws.activeView, sidebarCollapsed: ws.sidebarCollapsed, layoutLocked: ws.layoutLocked, dockLayout: layout,
       chartDocuments: workspaceChartDocuments(Object.values(useChartDocuments.getState().documents).filter(d => d.workspaceId === record.snapshot.id), record.snapshot.id),
-      multiChart: { layout: multi.layout, activePaneIndex: multi.activePaneIndex, syncCrosshairs: multi.syncCrosshairs, syncSymbol: multi.syncSymbol, panes: multi.panes },
+      multiChart: { layout: multi.layout, activePaneIndex: multi.activePaneIndex, syncCrosshairs: multi.syncCrosshairs, syncSymbol: multi.syncSymbol, syncTimeframe: multi.syncTimeframe, panes: multi.panes },
       studies: useStudies.getState().instances,
       research: { activeId: research.activeId, config: research.config, params: research.params, minimap: research.minimap },
     });

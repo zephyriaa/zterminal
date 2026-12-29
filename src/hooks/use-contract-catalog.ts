@@ -19,6 +19,11 @@ export type ContractCatalogue = {
 };
 
 const EMPTY_CATALOGUE: ContractCatalogue = { contracts: [], loading: true };
+const IDLE_CATALOGUE: ContractCatalogue = { contracts: [], loading: false };
+
+export function shouldFetchCatalogue(options?: { enabled?: boolean }): boolean {
+  return options?.enabled ?? true;
+}
 
 // Module-level singleton cache to deduplicate simultaneous calls across widgets
 const cachedCatalogues = new Map<string, { at: number; catalogue: ContractCatalogue }>();
@@ -93,10 +98,12 @@ async function fetchCatalogueSingleton(provider: string): Promise<ContractCatalo
 }
 
 /** Fetches and shares a deduplicated, cached catalogue across all components. */
-export function useContractCatalogue(): ContractCatalogue {
+export function useContractCatalogue(options?: { enabled?: boolean }): ContractCatalogue {
+  const enabled = shouldFetchCatalogue(options);
   const provider = useWorkspace(state => state.marketProvider);
   const [loaded, setLoaded] = useState<{ provider: string; catalogue: ContractCatalogue } | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     void fetchCatalogueSingleton(provider).then((data) => {
       if (!cancelled) setLoaded({ provider, catalogue: data });
@@ -104,8 +111,9 @@ export function useContractCatalogue(): ContractCatalogue {
     return () => {
       cancelled = true;
     };
-  }, [provider]);
+  }, [provider, enabled]);
 
+  if (!enabled) return IDLE_CATALOGUE;
   return loaded?.provider === provider ? loaded.catalogue : EMPTY_CATALOGUE;
 }
 
@@ -113,11 +121,11 @@ let cachedMergedContracts: ContractMetadata[] | null = null;
 let mergedCacheTime = 0;
 let mergedInFlight: Promise<ContractMetadata[]> | null = null;
 
-export async function fetchAllCryptoContracts(): Promise<ContractMetadata[]> {
-  if (cachedMergedContracts && Date.now() - mergedCacheTime < CACHE_TTL_MS) {
+export async function fetchAllCryptoContracts(forceRefresh = false): Promise<ContractMetadata[]> {
+  if (!forceRefresh && cachedMergedContracts && cachedMergedContracts.length > 0 && Date.now() - mergedCacheTime < CACHE_TTL_MS) {
     return cachedMergedContracts;
   }
-  if (mergedInFlight) return mergedInFlight;
+  if (!forceRefresh && mergedInFlight) return mergedInFlight;
   mergedInFlight = (async () => {
     try {
       const settled = await Promise.allSettled(
@@ -129,8 +137,10 @@ export async function fetchAllCryptoContracts(): Promise<ContractMetadata[]> {
           all.push(...res.value.contracts);
         }
       }
-      cachedMergedContracts = all;
-      mergedCacheTime = Date.now();
+      if (all.length > 0) {
+        cachedMergedContracts = all;
+        mergedCacheTime = Date.now();
+      }
       return all;
     } finally {
       mergedInFlight = null;
@@ -140,19 +150,34 @@ export async function fetchAllCryptoContracts(): Promise<ContractMetadata[]> {
 }
 
 /** Fetches and groups contracts across all 4 crypto venues (Binance, Bybit, OKX, Gate.io). */
-export function useAllCryptoCatalogues(): { contracts: ContractMetadata[]; loading: boolean } {
+export function useAllCryptoCatalogues(options?: { enabled?: boolean }): {
+  contracts: ContractMetadata[];
+  loading: boolean;
+  retry: () => void;
+} {
+  const enabled = shouldFetchCatalogue(options);
+  const [nonce, setNonce] = useState(0);
   const [data, setData] = useState<{ contracts: ContractMetadata[]; loading: boolean }>({
     contracts: cachedMergedContracts ?? [],
-    loading: !cachedMergedContracts,
+    loading: enabled && !cachedMergedContracts,
   });
 
   useEffect(() => {
+    if (!enabled) {
+      setData(prev => (prev.loading ? { ...prev, loading: false } : prev));
+      return;
+    }
     let cancelled = false;
-    void fetchAllCryptoContracts().then(contracts => {
+    setData(prev => ({ ...prev, loading: prev.contracts.length === 0 || nonce > 0 }));
+    void fetchAllCryptoContracts(nonce > 0).then(contracts => {
       if (!cancelled) setData({ contracts, loading: false });
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [enabled, nonce]);
 
-  return data;
+  return {
+    contracts: enabled ? data.contracts : [],
+    loading: enabled ? data.loading : false,
+    retry: () => setNonce(n => n + 1),
+  };
 }

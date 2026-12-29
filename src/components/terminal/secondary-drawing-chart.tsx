@@ -14,10 +14,12 @@ import { useCustomization } from "@/stores/customization";
 import { defaultChartStyle } from "@/lib/customization";
 import { createChartDocument, type DrawingObject } from "@/lib/chart/contracts";
 import type { DrawingTool, MagnetMode } from "@/lib/chart/drawings/contracts";
+import type { Bar, ContractMetadata } from "@/lib/market/types";
 
 /** Each secondary pane owns its document, selection, tool and history. */
-export function SecondaryDrawingChart({ pane, indicators, timezone, captureActive }: {
+export function SecondaryDrawingChart({ pane, indicators, timezone, captureActive, snapshot, snapshotContract }: {
   pane: ChartPaneConfig; settings: ChartSettings; indicators: ChartIndicators; timezone: ChartTimezone; captureActive: boolean;
+  snapshot?: Bar[]; snapshotContract?: ContractMetadata;
 }) {
   const appearance = useTerminalAppearance(state => state.appearance);
   const hydrated = useCustomization(state => state.hydrated);
@@ -47,11 +49,12 @@ export function SecondaryDrawingChart({ pane, indicators, timezone, captureActiv
     if ((key === "delete" || key === "backspace") && selected && !selected.locked) { event.preventDefault(); remove(selected.id); }
     if (key === "escape") { select(null); setTool("cursor"); }
   }}>
-    <TerminalChart drawingScopeKey={id} captureActive={captureActive} symbol={pane.symbol} timeframe={pane.timeframe} chartType={pane.chartType} settings={document.settings} indicators={indicators} timezone={timezone} volumePaneHeight={.18}
-      drawings={contract.verified ? document.drawings : []} drawingTool={tool} magnetMode={magnet} selectedDrawingId={selection} persistentDrawing={persistent}
-      onDrawingTool={setTool} onSelectDrawing={select} onCreateDrawing={(type, anchors) => store.createDrawing(id, type, anchors)} onUpdateDrawing={update} onDeleteDrawing={remove} onDuplicateDrawing={duplicate} />
+    <TerminalChart drawingScopeKey={id} captureActive={captureActive} symbol={snapshotContract?.symbol ?? pane.symbol} timeframe={pane.timeframe} chartType={pane.chartType} settings={document.settings} indicators={indicators} timezone={timezone} volumePaneHeight={.18}
+      snapshot={snapshot} snapshotContract={snapshotContract}
+      drawings={snapshot || contract.verified ? document.drawings : []} drawingTool={tool} magnetMode={magnet} selectedDrawingId={selection} persistentDrawing={persistent}
+      onDrawingTool={setTool} onSelectDrawing={select} onCreateDrawing={(type, anchors) => store.createDrawing(id, type, anchors, undefined, seed)} onUpdateDrawing={update} onDeleteDrawing={remove} onDuplicateDrawing={duplicate} />
     <DrawingToolbar tool={tool} magnet={magnet} onTool={setTool} onMagnet={setMagnet} persistent={persistent} onPersistent={() => setPersistent(value => !value)} onUndo={() => store.undoDrawings(id)} onRedo={() => store.redoDrawings(id)} canUndo={Boolean(history?.past.length)} canRedo={Boolean(history?.future.length)} onObjects={() => setObjects(value => !value)} onClear={() => store.clearDrawings(id)} />
-    {objects && <DrawingObjects symbol={pane.symbol} drawings={contract.verified ? document.drawings : []} onSelect={select} onUpdate={update} onDuplicate={duplicate} onDelete={remove} onClearUnlocked={() => store.clearDrawings(id)} onClose={() => setObjects(false)} />}
+    {objects && <DrawingObjects symbol={snapshotContract?.symbol ?? pane.symbol} drawings={snapshot || contract.verified ? document.drawings : []} onSelect={select} onUpdate={update} onDuplicate={duplicate} onDelete={remove} onClearUnlocked={() => store.clearDrawings(id)} onClose={() => setObjects(false)} />}
     {selected && <DrawingInspector key={selected.id} drawing={selected} onChange={patch => update(selected.id, patch)} onDuplicate={() => duplicate(selected.id)} onDelete={() => remove(selected.id)} onClose={() => select(null)} />}
   </div>;
 }

@@ -9,6 +9,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager};
 
 pub const HELPER_PORT: u16 = 47321;
+/// Isolated optional virtual environment directory name for event-research packages
+/// (kept separate from `.venv` so `requirements-event.in` never upgrades base `pandas`).
+#[allow(dead_code)]
+pub const EVENT_VENV_DIR_NAME: &str = ".venv-event";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

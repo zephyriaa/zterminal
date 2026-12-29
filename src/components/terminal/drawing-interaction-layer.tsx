@@ -188,7 +188,8 @@ export function DrawingInteractionLayer(props: Props) {
   useEffect(() => { cancelRef.current(); }, [props.tool, props.scopeKey]);
   const selected = menu ? props.drawings.find(drawing => drawing.id === menu.id) : null;
   const command = (action: () => void) => { action(); setMenu(null); };
-  return <div ref={input} className="zt-drawing-input" style={{ pointerEvents: "none" }} tabIndex={-1} aria-label="Chart drawing interaction layer">
+  const drawingReady = props.bars.length > 0 && Boolean(props.coordinates());
+  return <div ref={input} className="zt-drawing-input" data-drawing-ready={drawingReady ? "true" : "false"} style={{ pointerEvents: "none" }} tabIndex={-1} aria-label="Chart drawing interaction layer">
     {menu && selected && <div className="zt-drawing-context" role="menu" style={{ left: menu.x, top: menu.y, pointerEvents: "auto" }}>
       <button role="menuitem" type="button" onClick={() => command(() => props.onSelect(menu.id))}>Settings</button>
       <button role="menuitem" type="button" onClick={() => command(() => props.onDuplicate(menu.id))}>Duplicate</button>

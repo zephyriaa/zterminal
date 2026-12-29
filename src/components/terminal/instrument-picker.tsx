@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, DatabaseZap, Globe, Landmark, LineChart, Search, ShieldCheck, Sparkles, Star, TrendingUp } from "lucide-react";
 import type { ContractMetadata, MarketProvider } from "@/lib/market/types";
 import { useAllCryptoCatalogues } from "@/hooks/use-contract-catalog";
+import { formatPickerTriggerState } from "@/lib/market/picker-labels";
+import { useResearch } from "@/stores/research";
 import { useWorkspace } from "@/stores/workspace";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "@/lib/utils";
@@ -55,8 +57,10 @@ export function InstrumentPicker({ compact = false }: { compact?: boolean }) {
       setAggregated: s.setAggregated,
     })),
   );
-  const { contracts, loading } = useAllCryptoCatalogues();
+  const archivedChart = useResearch(s => s.chartResult);
   const [open, setOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
+  const { contracts, loading, retry } = useAllCryptoCatalogues({ enabled: open && !archivedChart });
   const [tab, setTab] = useState<AssetTab>("crypto");
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -177,8 +181,15 @@ export function InstrumentPicker({ compact = false }: { compact?: boolean }) {
     return Array.from(set).slice(0, 8);
   }, [favorites, recentRoots]);
 
-  const currentRoot = symbol.replace(/[-_]?USDT(-SWAP)?$/i, "").toUpperCase();
-  const triggerText = `${displaySymbol(symbol)}${aggregated ? " · Aggregated" : ""}`;
+  const currentRoot = (archivedChart?.dataset.symbol ?? symbol).replace(/[-_]?USDT(-SWAP)?$/i, "").toUpperCase();
+  const triggerState = formatPickerTriggerState({
+    symbol,
+    aggregated,
+    archivedSymbol: archivedChart?.dataset.symbol ?? null,
+    contractCount: contracts.length,
+    loading,
+    catalogueChecked: hasOpened,
+  });
 
   return (
     <div ref={rootRef} className={cn("zt-instrument-picker", compact && "is-compact")}>
@@ -186,19 +197,22 @@ export function InstrumentPicker({ compact = false }: { compact?: boolean }) {
         type="button"
         className="zt-instrument-picker-trigger"
         onClick={() => {
-          if (!open) setFavorites(readList(FAVORITES_KEY));
+          if (!open) {
+            setFavorites(readList(FAVORITES_KEY));
+            setHasOpened(true);
+          }
           setActiveIndex(0);
           setOpen(v => !v);
         }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Choose market, current ${symbol}`}
+        aria-label={`Choose market, current ${archivedChart?.dataset.symbol ?? symbol}`}
       >
         <Search className="h-3.5 w-3.5" />
-        <span className="font-mono-num font-semibold">{triggerText}</span>
-        {aggregated && (
+        <span className="font-mono-num font-semibold">{triggerState.text}</span>
+        {triggerState.badge && (
           <span className="ml-1 inline-flex items-center px-1.5 py-0.2 rounded text-[8px] font-mono uppercase bg-[#538bb2]/22 text-[#9ac7e5] border border-[#538bb2]/40">
-            4 Venues
+            {triggerState.badge}
           </span>
         )}
         <ChevronDown className="ml-auto h-3.5 w-3.5 opacity-60" />
@@ -272,14 +286,43 @@ export function InstrumentPicker({ compact = false }: { compact?: boolean }) {
 
               {/* Market Browser List */}
               <div className="zt-market-browser-list scroll-thin">
-                {loading && (
+                {archivedChart ? (
+                  <div className="p-6 text-center space-y-3">
+                    <p className="text-xs font-semibold text-[#e1e8f7]">Offline sample archive active</p>
+                    <p className="text-[11px] leading-relaxed text-[#a6b7c7]">
+                      Exchange contract discovery is paused while inspecting the immutable offline dataset ({displaySymbol(archivedChart.dataset.symbol)}). Switch to live mode to browse exchange markets.
+                    </p>
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1.5 rounded border border-[#9ac7e5]/50 bg-[#538bb2]/22 px-3 py-1.5 text-[11px] font-medium text-[#f1f5f9] hover:bg-[#538bb2]/35"
+                      onClick={() => {
+                        useResearch.setState({ chartResult: null, selectedTrade: null });
+                      }}
+                    >
+                      Switch to live
+                    </button>
+                  </div>
+                ) : loading ? (
                   <BrowserNotice
                     icon={<DatabaseZap />}
                     title="Loading multi-venue catalogue"
                     body="Syncing perpetual contracts across Binance, Bybit, OKX, and Gate.io…"
                   />
-                )}
-                {!loading && (
+                ) : !contracts.length ? (
+                  <div className="p-6 text-center space-y-3">
+                    <p className="text-xs font-semibold text-[#e1e8f7]">Exchange catalogue unavailable</p>
+                    <p className="text-[11px] leading-relaxed text-[#a6b7c7]">
+                      Could not reach public exchange catalogues (offline or blocked). Retry once connected.
+                    </p>
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1.5 rounded border border-[#9ac7e5]/45 bg-[#538bb2]/20 px-3 py-1.5 text-[11px] font-medium text-[#f1f5f9] hover:bg-[#538bb2]/35"
+                      onClick={() => retry()}
+                    >
+                      Retry catalogue
+                    </button>
+                  </div>
+                ) : (
                   <div className="p-2 space-y-1">
                     {filteredGroups.map((group, index) => {
                       const isHighlighted = index === activeIndex;
@@ -384,11 +427,17 @@ export function InstrumentPicker({ compact = false }: { compact?: boolean }) {
           {/* Clean Footer */}
           <footer className="zt-instrument-picker-footer flex items-center justify-between text-[9px] text-[#71809b] px-3 py-2 bg-black/40 border-t border-[#21262d]">
             <span className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              <span>Multi-Venue Aggregation · Binance, Bybit, OKX, Gate.io</span>
+              <span className={cn("h-1.5 w-1.5 rounded-full", archivedChart ? "bg-[#9ac7e5]" : contracts.length > 0 ? "bg-emerald-400" : "bg-amber-400")} />
+              <span>
+                {archivedChart
+                  ? "Offline archive · zero exchange requests"
+                  : contracts.length > 0
+                    ? "Multi-Venue Aggregation · Binance, Bybit, OKX, Gate.io"
+                    : "Exchange discovery unavailable"}
+              </span>
             </span>
             <span className="font-mono text-[#8b949e]">
-              {tab === "crypto" ? `${filteredGroups.length} assets` : "Integration Ready"}
+              {archivedChart ? "Sample" : tab === "crypto" ? `${filteredGroups.length} assets` : "Integration Ready"}
             </span>
           </footer>
         </div>

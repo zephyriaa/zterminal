@@ -3,9 +3,9 @@ import ZTerminalLanding from "@/components/landing/ZTerminalLanding";
 import "@/components/public/public-theme.css";
 
 export const metadata: Metadata = {
-  title: "ZTerminal — Market Research & Local Python Backtesting",
+  title: "ZTerminal — Market Charts, Order Flow & Local Python Backtesting",
   description:
-    "See Further. Guess Less. Charts, order flow context, Python strategy development, and archived trade inspection in one local-first workstation.",
+    "Market charts, order flow and local Python backtesting. Open an offline sample in your browser or run research on your Linux machine.",
 };
 
 export default function LandingPage() {

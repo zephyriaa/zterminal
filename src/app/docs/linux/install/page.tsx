@@ -117,10 +117,10 @@ export default function LinuxInstallationGuide() {
         <div className={styles.codeContainer}>
           <div className={styles.codeBar}>
             <span>bash</span>
-            <span>Debian / apt</span>
+            <span>Debian / apt — install, upgrade &amp; rollback</span>
           </div>
           <pre className={styles.codeSnippet}>
-            <code>{`sudo apt install ./${filename}\nzterminal-desktop`}</code>
+            <code>{`# Install or upgrade in place\nsudo apt install ./${filename}\nzterminal-desktop\n\n# Uninstall / roll back package (keeps ~/.local/share/com.zterminal.workstation/)\nsudo apt remove zterminal-desktop`}</code>
           </pre>
         </div>
         <p className={styles.sectionPara}>
@@ -148,7 +148,10 @@ export default function LinuxInstallationGuide() {
           </li>
           <li>
             <strong>Local data directory:</strong> Workspaces, SQLite state, and helper logs live
-            under <code>~/.local/share/com.zterminal.workstation/</code>.
+            under <code>~/.local/share/com.zterminal.workstation/</code>. Optional event-research
+            dependencies (<code>requirements-event.in</code>) belong in a separate{" "}
+            <code>~/.local/share/zterminal-helper/.venv-event</code> so base candle{" "}
+            <code>.venv</code> (<code>pandas==2.2.3</code>) remains isolated.
           </li>
         </ul>
       </section>

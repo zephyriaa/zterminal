@@ -9,6 +9,7 @@ import { BinanceFuturesProvider, type BinanceEvent } from "./binance-provider";
 import { BybitFuturesProvider, type BybitEvent } from "./bybit-provider";
 import { OKXFuturesProvider, type OKXEvent } from "./okx-provider";
 import { resolveGatewayOrigins, validateSubscriptionRequest } from "../../src/lib/market/gateway-policy";
+import { ClientBackpressureTracker } from "../../src/lib/market/gateway-backpressure";
 
 const PORT = Number(process.env.MARKET_DATA_PORT ?? 3003);
 const PROVIDER_MODE = process.env.MARKET_PROVIDER === "binance"
@@ -22,6 +23,17 @@ const PROVIDER_MODE = process.env.MARKET_PROVIDER === "binance"
     : "gateio";
 const ALLOWED_ORIGINS = resolveGatewayOrigins(process.env.NODE_ENV, process.env.ALLOWED_ORIGIN);
 const MAX_SUBSCRIPTIONS_PER_CLIENT = Math.min(20, Math.max(1, Number(process.env.MAX_SUBSCRIPTIONS_PER_CLIENT ?? 8) || 8));
+const parsePositiveIntEnv = (raw: string | undefined, fallback: number) => {
+  if (!raw || !raw.trim()) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+};
+const MAX_CLIENT_QUEUED_BYTES = parsePositiveIntEnv(process.env.MAX_CLIENT_QUEUED_BYTES, 512 * 1024);
+const MAX_CONSECUTIVE_DROPS = parsePositiveIntEnv(process.env.MAX_CONSECUTIVE_DROPS, 200);
+const backpressure = new ClientBackpressureTracker({
+  maxQueuedBytes: MAX_CLIENT_QUEUED_BYTES,
+  maxConsecutiveDrops: MAX_CONSECUTIVE_DROPS,
+});
 
 interface ClientSubscription {
   symbol: string;
@@ -64,6 +76,7 @@ function healthPayload() {
     activeSymbols,
     feeds: activeSymbols.map(feedHealth),
     eventCounts: providerEventCounts,
+    backpressure: backpressure.summary(),
     at: Date.now(),
   };
 }
@@ -153,11 +166,49 @@ function subscribersFor(symbol: string) {
   return subscriptions.get(symbol) ?? new Set<string>();
 }
 
+function socketQueuedBytes(socketId: string): number {
+  const socket = io.sockets.sockets.get(socketId) as unknown as {
+    conn?: { transport?: { socket?: { _socket?: { writableLength?: number }; bufferedAmount?: number } } };
+  } | undefined;
+  const raw = socket?.conn?.transport?.socket;
+  // ws.bufferedAmount already includes _socket._writableState.length + sender buffered bytes.
+  if (typeof raw?.bufferedAmount === "number" && Number.isFinite(raw.bufferedAmount)) {
+    return raw.bufferedAmount;
+  }
+  return typeof raw?._socket?.writableLength === "number" && Number.isFinite(raw._socket.writableLength)
+    ? raw._socket.writableLength
+    : 0;
+}
+
 function publishToSubscribers(symbol: string, event: "trade" | "quote" | "depth" | "derivatives" | "liquidation", payload: unknown) {
   providerEventCounts[event] += 1;
-  for (const socketId of subscribersFor(symbol)) {
-    const subscription = clientSubscriptions.get(socketId)?.get(symbol);
-    if (subscription?.types.has(event)) io.to(socketId).emit(event, payload);
+  const targets = [...subscribersFor(symbol)].filter(socketId =>
+    Boolean(clientSubscriptions.get(socketId)?.get(symbol)?.types.has(event)),
+  );
+  if (!targets.length) return;
+  const estimatedBytes = Buffer.byteLength(JSON.stringify(payload), "utf8");
+  for (const socketId of targets) {
+    const socket = io.sockets.sockets.get(socketId);
+    if (!socket) continue;
+    const decision = backpressure.evaluate(socketId, event, estimatedBytes, socketQueuedBytes(socketId));
+    if (!decision.deliver) {
+      if (decision.notifyDegraded) {
+        socket.emit("state", {
+          state: "degraded",
+          provider: providerInitialized ? PROVIDER_MODE : undefined,
+          environment: PROVIDER_MODE === "mock" ? "simulation" : "live",
+          dataStatus: "DEGRADED",
+          reason: "Slow consumer queued byte budget exceeded; dropping updates",
+          at: Date.now(),
+        });
+      }
+      if (decision.disconnect) {
+        backpressure.recordDisconnect(socketId);
+        socket.disconnect(true);
+      }
+      continue;
+    }
+    socket.emit(event, payload);
   }
 }
 
@@ -381,6 +432,7 @@ io.on("connection", (socket) => {
       }
     }
     clientSubscriptions.delete(socket.id);
+    backpressure.removeClient(socket.id);
   });
 });
 

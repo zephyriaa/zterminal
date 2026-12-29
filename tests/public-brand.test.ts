@@ -11,10 +11,10 @@ test("public brand keeps the official slogan, dual entry paths, and removes obso
     .filter((file) => /\.tsx?$/.test(file))
     .map((file) => read(`src/components/landing/${file}`))
     .join("\n");
-  assert.match(landing, /See Further\./);
-  assert.match(landing, /Guess Less\./);
-  assert.match(landing, /Open Web Terminal/);
-  assert.match(landing, /Download Desktop Preview/);
+  assert.match(landing, /Market charts, order flow/);
+  assert.match(landing, /local Python backtesting\./);
+  assert.match(landing, /Open offline sample/);
+  assert.match(landing, /Download for Linux/);
   assert.match(landing, /Open ZTerminal/);
   assert.match(landing, /Linux/);
   assert.match(landing, /Windows/);

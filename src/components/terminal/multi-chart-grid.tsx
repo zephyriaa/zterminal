@@ -410,7 +410,7 @@ export function MultiChartGrid(props: MultiChartGridProps) {
               {selectedDrawing && <DrawingInspector key={selectedDrawing.id} drawing={selectedDrawing} onChange={patch => props.onUpdateDrawing?.(selectedDrawing.id, patch)} onDuplicate={() => props.onDuplicateDrawing?.(selectedDrawing.id)} onDelete={() => props.onDeleteDrawing?.(selectedDrawing.id)} onClose={() => props.onSelectDrawing(null)} />}
             </div>
           ) : (
-            <SecondaryDrawingChart captureActive={activePaneIndex === index} pane={{ ...pane, symbol: paneSymbol, timeframe: paneTimeframe }} indicators={secondaryIndicators} settings={props.settings} timezone={props.timezone} />
+            <SecondaryDrawingChart captureActive={activePaneIndex === index} pane={{ ...pane, symbol: paneSymbol, timeframe: paneTimeframe }} indicators={secondaryIndicators} settings={props.settings} timezone={props.timezone} snapshot={props.archivedBars} snapshotContract={props.archivedContract} />
           )}
         </div>
       </div>
@@ -429,7 +429,7 @@ export function MultiChartGrid(props: MultiChartGridProps) {
             aria-pressed={syncSymbol}
             className={cn(
               "rounded border px-2 py-0.5 font-medium transition-colors",
-              syncSymbol ? "border-[#a78bfa]/50 bg-[#a78bfa]/20 text-[#e4dcff]" : "border-white/10 text-muted-foreground hover:text-foreground",
+              syncSymbol ? "border-[#9ac7e5]/50 bg-[#538bb2]/22 text-[#f1f5f9]" : "border-white/10 text-muted-foreground hover:text-foreground",
             )}
           >
             Sync Symbol
@@ -440,7 +440,7 @@ export function MultiChartGrid(props: MultiChartGridProps) {
             aria-pressed={syncTimeframe}
             className={cn(
               "rounded border px-2 py-0.5 font-medium transition-colors",
-              syncTimeframe ? "border-[#a78bfa]/50 bg-[#a78bfa]/20 text-[#e4dcff]" : "border-white/10 text-muted-foreground hover:text-foreground",
+              syncTimeframe ? "border-[#9ac7e5]/50 bg-[#538bb2]/22 text-[#f1f5f9]" : "border-white/10 text-muted-foreground hover:text-foreground",
             )}
           >
             Sync TF
@@ -451,7 +451,7 @@ export function MultiChartGrid(props: MultiChartGridProps) {
             aria-pressed={syncCrosshairs}
             className={cn(
               "rounded border px-2 py-0.5 font-medium transition-colors",
-              syncCrosshairs ? "border-[#a78bfa]/50 bg-[#a78bfa]/20 text-[#e4dcff]" : "border-white/10 text-muted-foreground hover:text-foreground",
+              syncCrosshairs ? "border-[#9ac7e5]/50 bg-[#538bb2]/22 text-[#f1f5f9]" : "border-white/10 text-muted-foreground hover:text-foreground",
             )}
           >
             Sync Crosshair

@@ -1,4 +1,5 @@
 # Phase-0 compatibility pin for the optional event-research runtime.
-# This file is deliberately separate from requirements.in so version-1 candle
-# research packaging remains unchanged until the Phase-1 recorder cutover.
+# Install ONLY into the isolated event venv (~/.local/share/zterminal-helper/.venv-event),
+# never into the base candle Helper venv (~/.local/share/zterminal-helper/.venv), because
+# nautilus_trader upgrades pandas (e.g. 2.2.3 -> 3.1.2).
 nautilus_trader==1.231.0

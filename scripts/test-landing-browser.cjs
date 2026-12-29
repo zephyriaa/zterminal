@@ -26,13 +26,13 @@ async function main() {
       page.on('pageerror', error => errors.push(error.message));
       page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
       await page.goto(base, { waitUntil: 'load', timeout: 90000 });
-      await page.getByRole('heading', { level: 1, name: 'See Further. Guess Less.' }).waitFor();
+      await page.getByRole('heading', { level: 1, name: 'Market charts, order flow and local Python backtesting.' }).waitFor();
       assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
       const hero = page.locator('section[aria-labelledby="hero-heading"]');
       await hero.locator('img').waitFor();
       await page.waitForFunction(() => document.querySelector('section[aria-labelledby="hero-heading"] img')?.naturalWidth > 0);
-      assert.equal(await hero.getByRole('link', { name: 'Open Web Terminal', exact: true }).getAttribute('href'), '/workspaces');
-      assert.equal(await hero.getByRole('link', { name: 'Download Desktop Preview', exact: true }).getAttribute('href'), '/download');
+      assert.equal(await hero.getByRole('link', { name: 'Open offline sample', exact: true }).getAttribute('href'), '/workspaces?open=sample');
+      assert.equal(await hero.getByRole('link', { name: 'Download for Linux', exact: true }).getAttribute('href'), '/download');
       const geometry = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth, imageTop: document.querySelector('section[aria-labelledby="hero-heading"] img').getBoundingClientRect().top }));
       assert.equal(geometry.overflow, false, `Horizontal overflow at ${width}`);
       assert.ok(geometry.imageTop < 900, `Product appears too late at ${width}`);

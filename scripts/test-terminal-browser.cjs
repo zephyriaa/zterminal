@@ -55,6 +55,7 @@ async function writeIndexedDbCorruptLayout(page, workspaceId, corruptLayout) {
           const rec = getReq.result;
           if (!rec) return;
           rec.snapshot.dockLayout = layout;
+          rec.snapshot.revision = (rec.snapshot.revision ?? 0) + 100;
           store.put(rec);
         };
         tx.oncomplete = () => resolve();
@@ -67,7 +68,8 @@ async function writeIndexedDbCorruptLayout(page, workspaceId, corruptLayout) {
 }
 
 async function verifyTerminal(baseURL, options = {}) {
-  const browser = await chromium.launch({ headless: true });
+  const fallback = '/home/aykhank/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell';
+  const browser = await chromium.launch({ headless: true, ...(fs.existsSync(fallback) ? { executablePath: fallback } : {}) });
   const results = [];
   const output = path.resolve(options.output || 'artifacts/terminal');
   fs.mkdirSync(output, { recursive: true });
@@ -76,10 +78,13 @@ async function verifyTerminal(baseURL, options = {}) {
       const context = await browser.newContext({ viewport, colorScheme: 'dark', reducedMotion: 'reduce' });
       const page = await context.newPage();
       page.setDefaultNavigationTimeout(90000);
-      const fatal = [], consoleErrors = [];
-      results.push({ viewport, consoleErrors, uncaught: fatal });
+      const fatal = [], consoleErrors = [], zustandWarnings = [];
+      results.push({ viewport, consoleErrors, zustandWarnings, uncaught: fatal });
       page.on('pageerror', error => { fatal.push(error.stack || error.message); console.error('Uncaught:', error.message); });
       page.on('console', message => {
+        if (message.type() === 'warning' && /zustand|migrate/i.test(message.text())) {
+          zustandWarnings.push(message.text());
+        }
         if (message.type() === 'error') {
           consoleErrors.push(message.text());
           if (/dockview/i.test(message.text())) fatal.push(message.text());
@@ -229,11 +234,50 @@ async function verifyTerminal(baseURL, options = {}) {
         assert.ok(Object.hasOwn(after.panels, key), `Missing panel ${key} after reload`);
       }
 
+      if (viewport.width > 900) {
+        await nav('Chart');
+        await page.locator('button[title^="Multi-Chart Layout Grid"]').click();
+        await page.getByRole('menuitemradio', { name: '2 Split (Side-by-Side)', exact: true }).click();
+        await page.getByRole('button', { name: 'Sync TF', exact: true }).click();
+        await page.getByRole('button', { name: /Link group (blue|none|violet|emerald|amber) for pane 1/i }).click();
+        await waitForIndexedDbCondition(
+          page,
+          workspaceId,
+          r => r?.snapshot?.multiChart?.layout === '2h'
+            && r?.snapshot?.multiChart?.syncTimeframe === true
+            && r?.snapshot?.multiChart?.panes?.[0]?.linkGroup !== undefined,
+          'multi-chart linkGroup and syncTimeframe persisted in IndexedDB',
+        );
+        const persistedLinkGroup = await page.evaluate(async (id) => {
+          const db = await new Promise((resolve, reject) => {
+            const req = indexedDB.open('zterminal-workspaces', 1);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          try {
+            const rec = await new Promise((resolve, reject) => {
+              const tx = db.transaction('records', 'readonly');
+              const g = tx.objectStore('records').get(id);
+              tx.oncomplete = () => resolve(g.result ?? null);
+              tx.onerror = () => reject(tx.error);
+            });
+            return rec?.snapshot?.multiChart?.panes?.[0]?.linkGroup;
+          } finally { db.close(); }
+        }, workspaceId);
+        assert.notEqual(persistedLinkGroup, 'none', 'pane 1 linkGroup cycled from default none');
+        await page.reload(); await ready();
+        assert.equal(await page.getByRole('button', { name: 'Sync TF', exact: true }).getAttribute('aria-pressed'), 'true', 'Sync TF survives reload');
+        await page.getByRole('button', { name: new RegExp(`Link group ${persistedLinkGroup} for pane 1`, 'i') }).waitFor({ state: 'visible' });
+        await page.locator('button[title^="Multi-Chart Layout Grid"]').click();
+        await page.getByRole('menuitemradio', { name: 'Single (1)', exact: true }).click();
+      }
+
       await reset(workspaceId);
       await page.locator('[data-testid="primary-chart"]').getByText('loading…', { exact: true }).waitFor({ state: 'hidden', timeout: 60000 });
       await page.screenshot({ path: path.join(output, 'terminal-' + viewport.width + '.png') });
 
       // Corrupt IndexedDB dockLayout and verify TerminalErrorBoundary "Reset panel layout" recovery
+      await page.waitForTimeout(250);
       await writeIndexedDbCorruptLayout(page, workspaceId, { grid: { root: { type: 'splitview', views: [] } } });
       await page.reload({ waitUntil: 'domcontentloaded' });
       const recoverBtn = page.getByRole('button', { name: 'Reset panel layout', exact: true });
@@ -251,6 +295,7 @@ async function verifyTerminal(baseURL, options = {}) {
       await page.locator('[data-panel-id="indicators"]').waitFor({ state: 'visible' });
       await reset(workspaceId);
 
+      assert.deepEqual(zustandWarnings, [], 'zero Zustand persist/migration warnings at ' + viewport.width);
       assert.deepEqual(fatal, [], 'uncaught exceptions or Dockview errors at ' + viewport.width);
       console.log('PASS terminal ' + viewport.width + ': /workspaces redirect, IndexedDB persistence, panels, navigation, corruption recovery, Layout settings -> Reset layout, command palette');
       await context.close();

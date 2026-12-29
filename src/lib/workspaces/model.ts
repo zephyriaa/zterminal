@@ -9,6 +9,7 @@ export const STARTERS = {
 } as const;
 export type WorkspaceStarter = keyof typeof STARTERS;
 export const timeframeSchema = z.enum(["1m", "5m", "15m", "30m", "1h", "4h", "1d"]);
+export const chartLinkGroupSchema = z.enum(["none", "blue", "violet", "emerald", "amber"]);
 export const workspaceBaseSchema = z.object({
   id: z.string().uuid(), name: z.string().trim().min(1).max(80),
   view: z.enum(["markets", "calendar", "alerts", "chart", "strategy", "backtester", "research", "portfolio", "risk", "journal", "connections", "settings"]),
@@ -24,8 +25,8 @@ export const workspaceSnapshotSchema = workspaceBaseSchema.extend({
   sidebarCollapsed: z.boolean(), layoutLocked: z.boolean().default(false), dockLayout: z.record(z.string(), z.unknown()).nullable(),
   multiChart: z.object({
     layout: z.enum(["1", "2h", "2v", "3", "4"]), activePaneIndex: z.number().int().min(0).max(3),
-    syncCrosshairs: z.boolean(), syncSymbol: z.boolean(),
-    panes: z.array(z.object({ id: z.string().max(100), symbol: z.string().regex(/^[A-Z0-9_]{3,40}$/), timeframe: timeframeSchema, chartType: z.enum(["candles", "bars", "line", "area"]) })).min(1).max(4),
+    syncCrosshairs: z.boolean(), syncSymbol: z.boolean(), syncTimeframe: z.boolean().default(false),
+    panes: z.array(z.object({ id: z.string().max(100), symbol: z.string().regex(/^[A-Z0-9_]{3,40}$/), timeframe: timeframeSchema, chartType: z.enum(["candles", "bars", "line", "area"]), linkGroup: chartLinkGroupSchema.default("none") })).min(1).max(4),
   }),
   studies: z.array(z.unknown()).max(50),
   research: z.object({ activeId: z.string().max(100), config: z.record(z.string(), z.unknown()), params: z.record(z.string().max(80), z.union([z.number().finite(), z.string().max(16000), z.boolean()])), minimap: z.boolean() }).nullable(),
@@ -47,7 +48,7 @@ export function newWorkspace(name: string, starter: WorkspaceStarter, provider: 
     version: 3, revision: 0, id: crypto.randomUUID(), name, starter, marketProvider: provider,
     symbol, timeframe, timezone: "UTC", createdAt: Date.now(), view: starter === "research" ? "strategy" : "chart",
     sidebarCollapsed: true, chartDocuments: [], dockLayout: null, studies: [], research: null,
-    multiChart: { layout: "1", activePaneIndex: 0, syncCrosshairs: true, syncSymbol: false, panes: Array.from({ length: 4 }, (_, i) => ({ id: `pane-${i}`, symbol, timeframe, chartType: "candles" })) },
+    multiChart: { layout: "1", activePaneIndex: 0, syncCrosshairs: true, syncSymbol: false, syncTimeframe: false, panes: Array.from({ length: 4 }, (_, i) => ({ id: `pane-${i}`, symbol, timeframe, chartType: "candles", linkGroup: "none" })) },
   });
 }
 export function copyWorkspace(source: WorkspaceSnapshot, name = `${source.name.slice(0, 75)} copy`): WorkspaceSnapshot {

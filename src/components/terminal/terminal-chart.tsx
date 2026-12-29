@@ -1360,7 +1360,7 @@ function applyZTerminalWatermark(
       drawingPrimitiveRef.current?.setCoordinates(drawingCoordinatesRef.current);
     }
     drawingPrimitiveRef.current?.setDrawings(drawingPreview ? [...visible.filter(drawing => drawing.id !== drawingPreview.id), drawingPreview] : visible, selectedDrawingId);
-  }, [availableBars, bars, chartType, drawings, effectiveReplayIndex, selectedDrawingId, timeframe]);
+  }, [availableBars, bars, chartInstanceKey, chartType, drawings, effectiveReplayIndex, selectedDrawingId, timeframe, useSvgFallback]);
 
   useEffect(() => {
     if (!seriesRef.current) return;

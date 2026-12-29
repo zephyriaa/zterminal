@@ -19,30 +19,30 @@ export function LandingHero() {
       <div className={styles.heroCopy}>
         <p className={`${styles.eyebrow} ${styles.heroEnterDecor}`}>
           <span className={styles.signal} aria-hidden="true" />
-          A market research workstation
+          Local-first trading research workstation
         </p>
         <h1 id="hero-heading" className={`${styles.heroTitle} ${styles.heroEnterLead}`}>
-          <span>See Further.</span>
-          <em>Guess Less.</em>
+          <span>Market charts, order flow</span>
+          <em>and local Python backtesting.</em>
         </h1>
         <p className={`${styles.heroLead} ${styles.heroEnterSupport}`}>
-          Charts, order flow context, and local Python backtesting in one workspace.
-          Move from a market observation to verified trade evidence without breaking context.
+          Open a sample in your browser, or run research on your Linux machine.
+          Inspect archived candles, run standard Python strategies, and verify every trade fill locally.
         </p>
         <div className={`${styles.actions} ${styles.heroEnterActions}`}>
-          <Link href="/workspaces" className={styles.primaryButton}>
-            Open Web Terminal
+          <Link href="/workspaces?open=sample" className={styles.primaryButton}>
+            Open offline sample
             <span aria-hidden="true">↗</span>
           </Link>
           {!IS_DESKTOP_EXPORT && (
             <Link href="/download" className={styles.secondaryButton}>
-              Download Desktop Preview
+              Download for Linux
               <span aria-hidden="true">↓</span>
             </Link>
           )}
         </div>
         <p className={`${styles.heroNote} ${styles.heroEnterDecor}`}>
-          Browser terminal live<span aria-hidden="true">·</span>Local Python execution<span aria-hidden="true">·</span>Archived trade provenance
+          Sample CTA opens 128h synthetic BTC/USDT (zero network)<span aria-hidden="true">·</span>Linux preview .deb amd64<span aria-hidden="true">·</span>Capture below: 2,160 archived 1h bars
         </p>
       </div>
 

@@ -41,9 +41,22 @@ pub fn run() {
             app.manage(options_flow::OptionsFlowManager::default());
             app.manage(auth::AuthManager::default());
 
-            // Initialize system tray integration with menu and event handlers
-            if let Err(e) = tray::create_tray(app.handle()) {
-                eprintln!("[ZTerminal] Warning: Failed to initialize system tray: {e}");
+            // Initialize system tray optionally so missing D-Bus or appindicator libs never block startup.
+            match tray::should_initialize_tray() {
+                Ok(()) => {
+                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        tray::create_tray(app.handle())
+                    })) {
+                        Ok(Ok(_tray)) => {}
+                        Ok(Err(e)) => {
+                            eprintln!("[ZTerminal] Warning: Failed to initialize system tray: {e}");
+                        }
+                        Err(_) => {
+                            eprintln!("[ZTerminal] Warning: System tray initialization panicked; continuing without tray");
+                        }
+                    }
+                }
+                Err(reason) => eprintln!("[ZTerminal] System tray skipped: {reason}"),
             }
 
             Ok(())
