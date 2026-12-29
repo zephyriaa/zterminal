@@ -1360,6 +1360,10 @@ function applyZTerminalWatermark(
       drawingPrimitiveRef.current?.setCoordinates(drawingCoordinatesRef.current);
     }
     drawingPrimitiveRef.current?.setDrawings(drawingPreview ? [...visible.filter(drawing => drawing.id !== drawingPreview.id), drawingPreview] : visible, selectedDrawingId);
+    return () => {
+      drawingCoordinatesRef.current = null;
+      drawingPrimitiveRef.current?.setCoordinates(null);
+    };
   }, [availableBars, bars, chartInstanceKey, chartType, drawings, effectiveReplayIndex, selectedDrawingId, timeframe, useSvgFallback]);
 
   useEffect(() => {

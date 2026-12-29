@@ -20,6 +20,7 @@ pub type Result<T> = std::result::Result<T, String>;
 pub const MAX_IMPORT_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_MIRRORED_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024 + 512 * 1024;
 pub const MAX_CALENDAR_CACHE_BYTES: usize = 4 * 1024 * 1024;
+pub mod alerts_store;
 pub mod bar_archive;
 pub mod catalog;
 pub mod paper;

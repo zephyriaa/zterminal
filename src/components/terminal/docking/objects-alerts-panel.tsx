@@ -26,6 +26,7 @@ import {
   isTauriRuntime,
   listenPriceAlertsNative,
   sendTestNotificationNative,
+  type AlertEvalMode,
   type CrossDirection,
 } from "@/lib/desktop/runtime";
 import { drawingToAlertCondition, useAlerts } from "@/stores/alerts";
@@ -53,6 +54,7 @@ export function ObjectsAlertsPanel() {
   const [newSymbol, setNewSymbol] = useState("");
   const [newLevel, setNewLevel] = useState("");
   const [newDirection, setNewDirection] = useState<CrossDirection>("above");
+  const [newEvalMode, setNewEvalMode] = useState<AlertEvalMode>("onEvent");
   const [newOnce, setNewOnce] = useState(true);
   const [newName, setNewName] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export function ObjectsAlertsPanel() {
   const {
     rules,
     history,
+    daemonStatus,
     soundEnabled,
     hydrateAlerts,
     createQuickAlert,
@@ -113,11 +116,14 @@ export function ObjectsAlertsPanel() {
       name: newName.trim() || undefined,
       level,
       direction: newDirection,
+      evalMode: newEvalMode,
       once: newOnce,
     });
     setNewLevel("");
     setNewName("");
-    setStatusMsg(`Armed ${newDirection} alert for ${targetSymbol} @ ${level.toLocaleString()}.`);
+    setStatusMsg(
+      `Armed ${newDirection} ${newEvalMode === "onClosedBar" ? "closed-bar " : ""}alert for ${targetSymbol} @ ${level.toLocaleString()}.`,
+    );
   };
 
   const triggerTestOsAlert = async () => {
@@ -149,7 +155,7 @@ export function ObjectsAlertsPanel() {
             className={cn(
               "flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-medium transition-colors",
               tab === "objects"
-                ? "bg-[#a78bfa]/20 text-[#e4dcff]"
+                ? "bg-[#538bb2]/25 text-[#9ac7e5]"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -162,7 +168,7 @@ export function ObjectsAlertsPanel() {
             className={cn(
               "flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-medium transition-colors",
               tab === "alerts"
-                ? "bg-[#a78bfa]/20 text-[#e4dcff]"
+                ? "bg-[#538bb2]/25 text-[#9ac7e5]"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -288,7 +294,7 @@ export function ObjectsAlertsPanel() {
                           className={cn(
                             "grid h-6 w-6 place-items-center rounded transition-colors",
                             armed
-                              ? "bg-[#a78bfa]/20 text-[#c4b5fd]"
+                              ? "bg-[#538bb2]/25 text-[#9ac7e5]"
                               : "text-muted-foreground hover:bg-white/10 hover:text-foreground",
                           )}
                           title={armed ? "Disarm line-cross alert" : "Arm line-cross alert"}
@@ -344,15 +350,53 @@ export function ObjectsAlertsPanel() {
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
           <form
             onSubmit={(e) => void submitQuickAlert(e)}
-            className="grid grid-cols-2 gap-2 rounded-md border border-white/[0.08] bg-[#0e1220] p-2.5 text-[11px]"
+            className="grid grid-cols-2 gap-2 rounded-md border border-[#344b5f]/70 bg-[#18232d] p-2.5 text-[11px]"
           >
-            <div className="col-span-2 flex items-center justify-between">
-              <span className="font-semibold text-foreground">Quick Price Alert</span>
+            <div className="col-span-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-foreground">Quick Price Alert</span>
+                <span
+                  data-testid="alert-daemon-status"
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] font-medium",
+                    daemonStatus.state === "armed"
+                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                      : daemonStatus.state === "catchUpComplete"
+                        ? "border-[#538bb2]/50 bg-[#538bb2]/20 text-[#9ac7e5]"
+                        : daemonStatus.state === "disconnected"
+                          ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                          : "border-[#344b5f] bg-[#233341] text-[#a6b7c7]",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "h-1.5 w-1.5 rounded-full",
+                      daemonStatus.state === "armed"
+                        ? "bg-emerald-400"
+                        : daemonStatus.state === "catchUpComplete"
+                          ? "bg-[#9ac7e5]"
+                          : daemonStatus.state === "disconnected"
+                            ? "bg-amber-400"
+                            : "bg-[#a6b7c7]",
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {daemonStatus.state === "armed"
+                      ? "Armed"
+                      : daemonStatus.state === "catchUpComplete"
+                        ? "Catch-up complete"
+                        : daemonStatus.state === "disconnected"
+                          ? "Disconnected"
+                          : "Sleeping"}
+                  </span>
+                </span>
+              </div>
               {isTauriRuntime() && (
                 <button
                   type="button"
                   onClick={() => void triggerTestOsAlert()}
-                  className="flex items-center gap-1 rounded border border-[#a78bfa]/35 bg-[#a78bfa]/15 px-2 py-0.5 text-[10px] font-medium text-[#d8ccff] hover:bg-[#a78bfa]/25"
+                  className="flex items-center gap-1 rounded border border-[#538bb2]/50 bg-[#538bb2]/20 px-2 py-0.5 text-[10px] font-medium text-[#9ac7e5] hover:bg-[#538bb2]/30"
                 >
                   <Send className="h-3 w-3" />
                   <span>Test OS Alert</span>
@@ -365,7 +409,7 @@ export function ObjectsAlertsPanel() {
                 value={newSymbol}
                 onChange={(e) => setNewSymbol(e.target.value.toUpperCase())}
                 placeholder="BTCUSDT"
-                className="rounded border border-white/10 bg-[#070910] px-2 py-1 font-mono-num text-[11px] text-foreground focus:border-[#a78bfa]/60 focus:outline-none"
+                className="rounded border border-[#344b5f] bg-[#10171d] px-2 py-1 font-mono-num text-[11px] text-foreground focus:border-[#9ac7e5] focus:outline-none"
               />
             </label>
             <label className="flex flex-col gap-1 text-[10px] text-muted-foreground">
@@ -373,7 +417,7 @@ export function ObjectsAlertsPanel() {
               <select
                 value={newDirection}
                 onChange={(e) => setNewDirection(e.target.value as CrossDirection)}
-                className="rounded border border-white/10 bg-[#070910] px-2 py-1 text-[11px] text-foreground focus:border-[#a78bfa]/60 focus:outline-none"
+                className="rounded border border-[#344b5f] bg-[#10171d] px-2 py-1 text-[11px] text-foreground focus:border-[#9ac7e5] focus:outline-none"
               >
                 <option value="above">Crossing Above</option>
                 <option value="below">Crossing Below</option>
@@ -387,7 +431,7 @@ export function ObjectsAlertsPanel() {
                   <button
                     type="button"
                     onClick={() => setNewLevel(String(livePrice))}
-                    className="text-[9.5px] text-[#c4b5fd] hover:underline"
+                    className="text-[9.5px] text-[#9ac7e5] hover:underline"
                   >
                     Use Live ({livePrice.toLocaleString(undefined, { maximumFractionDigits: 2 })})
                   </button>
@@ -399,16 +443,27 @@ export function ObjectsAlertsPanel() {
                 value={newLevel}
                 onChange={(e) => setNewLevel(e.target.value)}
                 placeholder="100000"
-                className="rounded border border-white/10 bg-[#070910] px-2 py-1 font-mono-num text-[11px] text-foreground focus:border-[#a78bfa]/60 focus:outline-none"
+                className="rounded border border-[#344b5f] bg-[#10171d] px-2 py-1 font-mono-num text-[11px] text-foreground focus:border-[#9ac7e5] focus:outline-none"
               />
             </label>
             <label className="flex flex-col gap-1 text-[10px] text-muted-foreground">
+              Trigger
+              <select
+                value={newEvalMode}
+                onChange={(e) => setNewEvalMode(e.target.value as AlertEvalMode)}
+                className="rounded border border-[#344b5f] bg-[#10171d] px-2 py-1 text-[11px] text-foreground focus:border-[#9ac7e5] focus:outline-none"
+              >
+                <option value="onEvent">On tick</option>
+                <option value="onClosedBar">On closed bar</option>
+              </select>
+            </label>
+            <label className="col-span-2 flex flex-col gap-1 text-[10px] text-muted-foreground">
               Note (optional)
               <input
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="Breakout level"
-                className="rounded border border-white/10 bg-[#070910] px-2 py-1 text-[11px] text-foreground focus:border-[#a78bfa]/60 focus:outline-none"
+                className="rounded border border-[#344b5f] bg-[#10171d] px-2 py-1 text-[11px] text-foreground focus:border-[#9ac7e5] focus:outline-none"
               />
             </label>
             <div className="col-span-2 flex items-center justify-between gap-2">
@@ -455,7 +510,7 @@ export function ObjectsAlertsPanel() {
                     className={cn(
                       "grid h-6 w-6 shrink-0 place-items-center rounded",
                       rule.enabled
-                        ? "bg-[#a78bfa]/20 text-[#c4b5fd]"
+                        ? "bg-[#538bb2]/25 text-[#9ac7e5]"
                         : "bg-white/5 text-muted-foreground",
                     )}
                     title={rule.enabled ? "Disable alert" : "Enable alert"}

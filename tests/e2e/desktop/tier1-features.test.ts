@@ -363,7 +363,7 @@ test("Tier 1 - R4.5: Tauri Cargo compilation configuration", (t) => {
   const cargoContent = readTextSafe(PATHS.tauriCargo)!;
   assert.ok(cargoContent.includes('name = "zterminal-desktop"'), "Cargo package name must be zterminal-desktop");
   assert.ok(cargoContent.includes('edition = "2021"'), "Cargo edition must be 2021");
-  assert.ok(cargoContent.includes('tauri = { version = "2"'), "Cargo must depend on tauri v2");
+  assert.match(cargoContent, /tauri\s*=\s*\{\s*version\s*=\s*"~?2(?:\.\d+)*"/, "Cargo must depend on tauri v2");
 });
 
 test("Tier 1 - R4.6: Python Helper resources are bundled in tauri.conf.json and exist on disk", () => {

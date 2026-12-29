@@ -14,6 +14,7 @@ function parseArgs(argv) {
     cold: 20,
     warm: 20,
     out: "artifacts/benchmarks/latest.json",
+    ignoreOrigins: new Set(),
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -28,6 +29,8 @@ function parseArgs(argv) {
       opts.warm = Math.max(0, Number(argv[++i]));
     } else if (arg === "--out" && argv[i + 1]) {
       opts.out = argv[++i];
+    } else if (arg === "--ignore-origin" && argv[i + 1]) {
+      opts.ignoreOrigins.add(new URL(argv[++i]).origin);
     }
   }
   return opts;
@@ -110,7 +113,7 @@ async function measureLanding(context, baseUrl) {
   };
 }
 
-async function measureOfflineSample(context, baseUrl) {
+async function measureOfflineSample(context, baseUrl, ignoreOrigins = new Set()) {
   const page = await context.newPage();
   const baseOrigin = new URL(baseUrl).origin;
   const externalRequests = [];
@@ -120,7 +123,10 @@ async function measureOfflineSample(context, baseUrl) {
     const url = request.url();
     if (/^(?:https?|wss?):\/\//.test(url)) {
       try {
-        if (new URL(url).origin !== baseOrigin) externalRequests.push(url);
+        const origin = new URL(url).origin;
+        if (origin !== baseOrigin && !(url.startsWith("http") && ignoreOrigins.has(origin))) {
+          externalRequests.push(url);
+        }
       } catch {
         externalRequests.push(url);
       }
@@ -230,7 +236,7 @@ async function runSuite(label, browser, opts, warmContext) {
 
     const sampleCtx = warmContext ?? (await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" }));
     try {
-      const sample = await measureOfflineSample(sampleCtx, opts.url);
+      const sample = await measureOfflineSample(sampleCtx, opts.url, opts.ignoreOrigins);
       sampleReady.push(sample.readyMs);
       sampleJs.push(sample.jsTransferredKiB);
       sampleExternal.push(sample.externalRequestCount);
@@ -283,7 +289,7 @@ async function main() {
       try {
         // Prime cache once before warm trials.
         await measureLanding(warmContext, opts.url);
-        await measureOfflineSample(warmContext, opts.url);
+        await measureOfflineSample(warmContext, opts.url, opts.ignoreOrigins);
         warm = await runSuite("warm", browser, opts, warmContext);
       } finally {
         await warmContext.close();
@@ -294,6 +300,7 @@ async function main() {
       url: opts.url,
       commit: getCommitSha(),
       timestamp: new Date().toISOString(),
+      ignoredOrigins: [...opts.ignoreOrigins],
       environment: {
         platform: `${os.platform()} ${os.release()} ${os.arch()}`,
         cpus: os.cpus().length,

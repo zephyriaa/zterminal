@@ -1,6 +1,6 @@
 {
   "name": "nextjs_tailwind_shadcn_ts",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
@@ -53,7 +53,7 @@
     "@radix-ui/react-switch": "^1.2.5",
     "@radix-ui/react-toast": "^1.2.14",
     "@radix-ui/react-tooltip": "^1.2.7",
-    "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/api": "~2.12.5",
     "@types/ws": "^8.18.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -84,7 +84,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
-    "@tauri-apps/cli": "^2.11.4",
+    "@tauri-apps/cli": "~2.12.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "bun": "^1.4.2",

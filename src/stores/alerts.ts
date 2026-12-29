@@ -7,12 +7,16 @@ import { DRAWING_LABELS } from "@/lib/chart/drawings/contracts";
 import {
   clearTriggeredAlertsNative,
   deletePriceAlertNative,
+  evaluatePriceAlertClosedBarNative,
   evaluatePriceAlertTickNative,
+  getAlertDaemonStatusNative,
   isTauriRuntime,
   listPriceAlertsNative,
   listTriggeredAlertsNative,
   upsertPriceAlertNative,
   type AlertCondition,
+  type AlertDaemonStatus,
+  type AlertEvalMode,
   type AlertTriggerEvent,
   type CrossDirection,
   type PriceAlertRule,
@@ -114,7 +118,12 @@ export function evaluateAlertsLocally(
   const prev = lastPrices[key];
   const triggered: AlertTriggerEvent[] = [];
   const nextRules = rules.map((rule) => {
-    if (!prev || !rule.enabled || normalizeAlertSymbol(rule.symbol) !== key) {
+    if (
+      !prev ||
+      !rule.enabled ||
+      (rule.evalMode ?? "onEvent") !== "onEvent" ||
+      normalizeAlertSymbol(rule.symbol) !== key
+    ) {
       return rule;
     }
     if (rule.lastTriggeredMs != null && rule.cooldownMs > 0 && tsMs - rule.lastTriggeredMs < rule.cooldownMs) {
@@ -148,6 +157,7 @@ export function evaluateAlertsLocally(
       direction: firedDir,
       message: `${label} ${verb} ${currLevel.toFixed(2)} (last ${price.toFixed(2)})`,
       triggeredAtMs: tsMs,
+      dedupKey: `${rule.id}:onEvent:${tsMs}:${firedDir}`,
     });
     return {
       ...rule,
@@ -161,6 +171,103 @@ export function evaluateAlertsLocally(
     nextLastPrices: { ...lastPrices, [key]: { price, tsMs } },
     triggered,
   };
+}
+
+/** Pure browser/test closed-bar alert evaluator matching Rust `AlertEngine::evaluate_closed_bar`. */
+export function evaluateClosedBarsLocally(
+  rules: readonly PriceAlertRule[],
+  lastBarCloses: Record<string, { close: number; tsMs: number }>,
+  symbol: string,
+  open: number,
+  high: number,
+  low: number,
+  close: number,
+  closeTsMs: number,
+): {
+  nextRules: PriceAlertRule[];
+  nextLastBarCloses: Record<string, { close: number; tsMs: number }>;
+  triggered: AlertTriggerEvent[];
+} {
+  if (![open, high, low, close].every(Number.isFinite) || close <= 0) {
+    return { nextRules: [...rules], nextLastBarCloses: lastBarCloses, triggered: [] };
+  }
+  const key = normalizeAlertSymbol(symbol);
+  if (!key) {
+    return { nextRules: [...rules], nextLastBarCloses: lastBarCloses, triggered: [] };
+  }
+  const prev = lastBarCloses[key];
+  const triggered: AlertTriggerEvent[] = [];
+  const nextRules = rules.map((rule) => {
+    if (
+      !rule.enabled ||
+      rule.evalMode !== "onClosedBar" ||
+      normalizeAlertSymbol(rule.symbol) !== key
+    ) {
+      return rule;
+    }
+    if (
+      rule.lastTriggeredMs != null &&
+      rule.cooldownMs > 0 &&
+      closeTsMs - rule.lastTriggeredMs < rule.cooldownMs
+    ) {
+      return rule;
+    }
+    const currLevel = conditionLevelAt(rule.condition, closeTsMs);
+    if (currLevel == null) return rule;
+    const prevLevel = prev ? (conditionLevelAt(rule.condition, prev.tsMs) ?? currLevel) : currLevel;
+    const prevRef = prev ? prev.close : open;
+    const crossedAbove = (prevRef <= prevLevel && close > currLevel) || (low <= currLevel && close > currLevel);
+    const crossedBelow = (prevRef >= prevLevel && close < currLevel) || (high >= currLevel && close < currLevel);
+    const dir = rule.condition.direction;
+    const firedDir =
+      dir === "above"
+        ? crossedAbove ? "above" : null
+        : dir === "below"
+          ? crossedBelow ? "below" : null
+          : crossedAbove ? "above" : crossedBelow ? "below" : null;
+    if (!firedDir) return rule;
+    const label = rule.name.trim() || rule.symbol;
+    const verb = firedDir === "above" ? "closed above" : "closed below";
+    triggered.push({
+      ruleId: rule.id,
+      symbol: key,
+      name: label,
+      drawingId: rule.drawingId ?? null,
+      triggerPrice: close,
+      levelPrice: currLevel,
+      direction: firedDir,
+      message: `${label} ${verb} ${currLevel.toFixed(2)} (close ${close.toFixed(2)})`,
+      triggeredAtMs: closeTsMs,
+      dedupKey: `${rule.id}:closedBar:${closeTsMs}:${firedDir}`,
+    });
+    return {
+      ...rule,
+      lastTriggeredMs: closeTsMs,
+      enabled: rule.once ? false : rule.enabled,
+    };
+  });
+  return {
+    nextRules,
+    nextLastBarCloses: { ...lastBarCloses, [key]: { close, tsMs: closeTsMs } },
+    triggered,
+  };
+}
+
+export function deriveBrowserDaemonStatus(
+  rules: readonly PriceAlertRule[],
+  feedConnected = true,
+): AlertDaemonStatus {
+  const armedRuleCount = rules.filter((r) => r.enabled).length;
+  const state = armedRuleCount === 0 ? "sleeping" : feedConnected ? "armed" : "disconnected";
+  return { state, armedRuleCount, feedConnected };
+}
+
+function isDuplicateTrigger(history: readonly AlertTriggerEvent[], event: AlertTriggerEvent): boolean {
+  return history.some((h) =>
+    event.dedupKey && h.dedupKey
+      ? h.dedupKey === event.dedupKey
+      : h.ruleId === event.ruleId && h.triggeredAtMs === event.triggeredAtMs,
+  );
 }
 
 function playAlertPing() {
@@ -198,6 +305,8 @@ interface AlertsState {
   history: AlertTriggerEvent[];
   toasts: AlertTriggerEvent[];
   lastPrices: Record<string, { price: number; tsMs: number }>;
+  lastBarCloses: Record<string, { close: number; tsMs: number }>;
+  daemonStatus: AlertDaemonStatus;
   soundEnabled: boolean;
   hydrated: boolean;
   hydrateAlerts: () => Promise<void>;
@@ -208,12 +317,21 @@ interface AlertsState {
     level: number;
     direction: CrossDirection;
     once: boolean;
+    evalMode?: AlertEvalMode;
     cooldownMs?: number;
   }) => Promise<PriceAlertRule>;
   deleteRule: (id: string) => Promise<void>;
   toggleRuleEnabled: (id: string) => Promise<void>;
   toggleDrawingAlert: (symbol: string, drawing: DrawingObject) => Promise<boolean>;
   evaluateTick: (symbol: string, price: number, tsMs: number) => Promise<AlertTriggerEvent[]>;
+  evaluateClosedBar: (
+    symbol: string,
+    open: number,
+    high: number,
+    low: number,
+    close: number,
+    closeTsMs: number,
+  ) => Promise<AlertTriggerEvent[]>;
   recordTrigger: (event: AlertTriggerEvent) => void;
   dismissToast: (ruleId: string, triggeredAtMs: number) => void;
   clearHistory: () => Promise<void>;
@@ -227,19 +345,24 @@ export const useAlerts = create<AlertsState>()(
       history: [],
       toasts: [],
       lastPrices: {},
+      lastBarCloses: {},
+      daemonStatus: { state: "sleeping", armedRuleCount: 0, feedConnected: true },
       soundEnabled: true,
       hydrated: false,
 
       hydrateAlerts: async () => {
         if (isTauriRuntime()) {
           try {
-            const [rules, history] = await Promise.all([
+            const [rules, history, daemonStatus] = await Promise.all([
               listPriceAlertsNative(),
               listTriggeredAlertsNative(),
+              getAlertDaemonStatusNative(),
             ]);
+            const nextRules = rules ?? get().rules;
             set({
-              rules: rules ?? get().rules,
+              rules: nextRules,
               history: history ?? get().history,
+              daemonStatus: daemonStatus ?? deriveBrowserDaemonStatus(nextRules),
               hydrated: true,
             });
             return;
@@ -247,25 +370,46 @@ export const useAlerts = create<AlertsState>()(
             /* Fall back to persisted local browser state. */
           }
         }
-        set({ hydrated: true });
+        set({
+          daemonStatus: deriveBrowserDaemonStatus(get().rules),
+          hydrated: true,
+        });
       },
 
       upsertRule: async (rule) => {
+        const normalizedRule: PriceAlertRule = { ...rule, evalMode: rule.evalMode ?? "onEvent" };
         const nextRule = isTauriRuntime()
-          ? (await upsertPriceAlertNative(rule).catch(() => rule)) ?? rule
-          : rule;
+          ? (await upsertPriceAlertNative(normalizedRule).catch(() => normalizedRule)) ?? normalizedRule
+          : normalizedRule;
         set((state) => {
           const exists = state.rules.some((item) => item.id === nextRule.id);
+          const rules = exists
+            ? state.rules.map((item) => (item.id === nextRule.id ? nextRule : item))
+            : [nextRule, ...state.rules];
           return {
-            rules: exists
-              ? state.rules.map((item) => (item.id === nextRule.id ? nextRule : item))
-              : [nextRule, ...state.rules],
+            rules,
+            daemonStatus: isTauriRuntime() ? state.daemonStatus : deriveBrowserDaemonStatus(rules),
           };
         });
+        if (isTauriRuntime()) {
+          void getAlertDaemonStatusNative()
+            .then((status) => {
+              if (status) set({ daemonStatus: status });
+            })
+            .catch(() => {});
+        }
         return nextRule;
       },
 
-      createQuickAlert: async ({ symbol, name, level, direction, once, cooldownMs = 15_000 }) => {
+      createQuickAlert: async ({
+        symbol,
+        name,
+        level,
+        direction,
+        once,
+        evalMode = "onEvent",
+        cooldownMs = 15_000,
+      }) => {
         const cleanSymbol = symbol.trim().toUpperCase();
         const rule: PriceAlertRule = {
           id: makeAlertId(),
@@ -278,6 +422,7 @@ export const useAlerts = create<AlertsState>()(
           cooldownMs: once ? 0 : cooldownMs,
           lastTriggeredMs: null,
           createdAtMs: Date.now(),
+          evalMode,
         };
         return get().upsertRule(rule);
       },
@@ -286,9 +431,20 @@ export const useAlerts = create<AlertsState>()(
         if (isTauriRuntime()) {
           await deletePriceAlertNative(id).catch(() => {});
         }
-        set((state) => ({
-          rules: state.rules.filter((item) => item.id !== id),
-        }));
+        set((state) => {
+          const rules = state.rules.filter((item) => item.id !== id);
+          return {
+            rules,
+            daemonStatus: isTauriRuntime() ? state.daemonStatus : deriveBrowserDaemonStatus(rules),
+          };
+        });
+        if (isTauriRuntime()) {
+          void getAlertDaemonStatusNative()
+            .then((status) => {
+              if (status) set({ daemonStatus: status });
+            })
+            .catch(() => {});
+        }
       },
 
       toggleRuleEnabled: async (id) => {
@@ -332,10 +488,7 @@ export const useAlerts = create<AlertsState>()(
               const refreshed = await listPriceAlertsNative().catch(() => null);
               if (refreshed) set({ rules: refreshed });
               for (const event of events) {
-                const alreadySeen = get().history.some(
-                  (h) => h.ruleId === event.ruleId && h.triggeredAtMs === event.triggeredAtMs,
-                );
-                if (!alreadySeen) get().recordTrigger(event);
+                if (!isDuplicateTrigger(get().history, event)) get().recordTrigger(event);
               }
             }
             return events;
@@ -351,7 +504,11 @@ export const useAlerts = create<AlertsState>()(
           tsMs,
         );
         if (triggered.length) {
-          set({ rules: nextRules, lastPrices: nextLastPrices });
+          set({
+            rules: nextRules,
+            lastPrices: nextLastPrices,
+            daemonStatus: deriveBrowserDaemonStatus(nextRules),
+          });
           for (const event of triggered) get().recordTrigger(event);
         } else {
           set({ lastPrices: nextLastPrices });
@@ -359,12 +516,50 @@ export const useAlerts = create<AlertsState>()(
         return triggered;
       },
 
+      evaluateClosedBar: async (symbol, open, high, low, close, closeTsMs) => {
+        if (!get().rules.some((r) => r.enabled && r.evalMode === "onClosedBar")) return [];
+        if (isTauriRuntime()) {
+          try {
+            const events =
+              (await evaluatePriceAlertClosedBarNative(symbol, open, high, low, close, closeTsMs)) ?? [];
+            if (events.length) {
+              const refreshed = await listPriceAlertsNative().catch(() => null);
+              if (refreshed) set({ rules: refreshed });
+              for (const event of events) {
+                if (!isDuplicateTrigger(get().history, event)) get().recordTrigger(event);
+              }
+            }
+            return events;
+          } catch {
+            /* Fall back to local evaluation below. */
+          }
+        }
+        const { nextRules, nextLastBarCloses, triggered } = evaluateClosedBarsLocally(
+          get().rules,
+          get().lastBarCloses,
+          symbol,
+          open,
+          high,
+          low,
+          close,
+          closeTsMs,
+        );
+        if (triggered.length) {
+          set({
+            rules: nextRules,
+            lastBarCloses: nextLastBarCloses,
+            daemonStatus: deriveBrowserDaemonStatus(nextRules),
+          });
+          for (const event of triggered) get().recordTrigger(event);
+        } else {
+          set({ lastBarCloses: nextLastBarCloses });
+        }
+        return triggered;
+      },
+
       recordTrigger: (event) => {
         set((state) => {
-          const dup = state.history.some(
-            (h) => h.ruleId === event.ruleId && h.triggeredAtMs === event.triggeredAtMs,
-          );
-          if (dup) return state;
+          if (isDuplicateTrigger(state.history, event)) return state;
           const nextRules = state.rules.map((r) =>
             r.id === event.ruleId
               ? { ...r, lastTriggeredMs: event.triggeredAtMs, enabled: r.once ? false : r.enabled }

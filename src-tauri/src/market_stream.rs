@@ -295,6 +295,23 @@ fn json_as_i64(val: &serde_json::Value) -> Option<i64> {
     }
 }
 
+fn parse_level_str_pairs(arr: Option<&Vec<serde_json::Value>>) -> Vec<(&str, &str)> {
+    let Some(items) = arr else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for entry in items {
+        if let Some(pair) = entry.as_array() {
+            if pair.len() >= 2 {
+                if let (Some(p), Some(q)) = (pair[0].as_str(), pair[1].as_str()) {
+                    out.push((p, q));
+                }
+            }
+        }
+    }
+    out
+}
+
 fn parse_level_pairs(arr: Option<&Vec<serde_json::Value>>) -> Vec<(f64, f64)> {
     let Some(items) = arr else {
         return Vec::new();
@@ -1158,6 +1175,31 @@ impl VenueStreamDecoder {
                             parse_level_pairs(item.get("asks").and_then(serde_json::Value::as_array));
 
                         if action == "snapshot" || channel == "books5" {
+                            if action == "snapshot" {
+                                if let Some(expected_crc) = item.get("checksum").and_then(json_as_i64) {
+                                    let raw_bids = parse_level_str_pairs(
+                                        item.get("bids").and_then(serde_json::Value::as_array),
+                                    );
+                                    let raw_asks = parse_level_str_pairs(
+                                        item.get("asks").and_then(serde_json::Value::as_array),
+                                    );
+                                    let computed =
+                                        zt_core::order_book::okx_book_checksum(&raw_bids, &raw_asks);
+                                    if computed != expected_crc as i32 {
+                                        self.book.clear();
+                                        self.book_ready = false;
+                                        self.book_sequence = None;
+                                        self.needs_ws_resubscribe = true;
+                                        frames.push(MarketStreamFrame::Status {
+                                            venue: self.venue.clone(),
+                                            symbol: self.symbol.clone(),
+                                            state: "degraded".into(),
+                                            detail: Some("OKX L2 checksum mismatch; resyncing".into()),
+                                        });
+                                        continue;
+                                    }
+                                }
+                            }
                             self.book.clear();
                             self.book_ready = true;
                             self.needs_ws_resubscribe = false;
@@ -2173,15 +2215,47 @@ async fn run_stream_loop(
         Duration::from_millis(500),
         cancel_rx,
         move |frame| {
-            if let MarketStreamFrame::Trade {
-                symbol: ref trade_symbol,
-                price,
-                ts_ms,
-                ..
-            } = frame
-            {
-                if let Some(alerts) = app_for_alerts.try_state::<crate::alerts::AlertManager>() {
-                    alerts.on_price_tick(Some(&app_for_alerts), trade_symbol, price, ts_ms);
+            if let Some(alerts) = app_for_alerts.try_state::<crate::alerts::AlertManager>() {
+                match frame {
+                    MarketStreamFrame::Trade {
+                        symbol: ref trade_symbol,
+                        price,
+                        ts_ms,
+                        ..
+                    } => {
+                        alerts.on_price_tick(Some(&app_for_alerts), trade_symbol, price, ts_ms);
+                    }
+                    MarketStreamFrame::Bar {
+                        symbol: ref bar_symbol,
+                        open,
+                        high,
+                        low,
+                        close,
+                        time,
+                        closed: true,
+                        ..
+                    } => {
+                        alerts.on_closed_bar(
+                            Some(&app_for_alerts),
+                            bar_symbol,
+                            open,
+                            high,
+                            low,
+                            close,
+                            time,
+                        );
+                    }
+                    MarketStreamFrame::Status {
+                        ref state,
+                        ref detail,
+                        ..
+                    } => {
+                        alerts.set_feed_connected(
+                            matches!(state.as_str(), "live" | "connected"),
+                            detail.as_deref(),
+                        );
+                    }
+                    _ => {}
                 }
             }
             if let Some(ch) = on_event.as_ref() {
@@ -3494,5 +3568,30 @@ mod tests {
 
         let ctx = hl.decode_text(r#"{"channel":"activeAssetCtx","data":{"coin":"BTC","ctx":{"markPx":"95105","oraclePx":"95100","funding":"0.0000125","openInterest":"4200"}}}"#).unwrap();
         assert!(matches!(&ctx[0], MarketStreamFrame::Derivatives { mark_price: Some(95105.0), open_interest: Some(4200.0), .. }));
+    }
+
+    #[test]
+    fn okx_snapshot_checksum_accepts_match_and_resyncs_on_mismatch() {
+        let mut okx = VenueStreamDecoder::new("okx", "BTC-USDT-SWAP", "1m").unwrap();
+        let valid_crc =
+            zt_core::order_book::okx_book_checksum(&[("100.0", "2")], &[("100.5", "3")]);
+        let good = format!(
+            r#"{{"arg":{{"channel":"books"}},"action":"snapshot","data":[{{"ts":"1700000001000","seqId":10,"checksum":{valid_crc},"bids":[["100.0","2"]],"asks":[["100.5","3"]]}}]}}"#
+        );
+        let frames = okx.decode_text(&good).unwrap();
+        assert!(matches!(&frames[0], MarketStreamFrame::Book { bids, asks, .. } if bids.len() == 1 && asks.len() == 1));
+        assert!(!okx.needs_ws_resubscribe());
+
+        let bad_crc = valid_crc.wrapping_add(1);
+        let bad = format!(
+            r#"{{"arg":{{"channel":"books"}},"action":"snapshot","data":[{{"ts":"1700000002000","seqId":11,"checksum":{bad_crc},"bids":[["100.0","2"]],"asks":[["100.5","3"]]}}]}}"#
+        );
+        let bad_frames = okx.decode_text(&bad).unwrap();
+        assert!(matches!(
+            &bad_frames[0],
+            MarketStreamFrame::Status { state, detail: Some(d), .. }
+                if state == "degraded" && d.contains("checksum mismatch")
+        ));
+        assert!(okx.needs_ws_resubscribe());
     }
 }

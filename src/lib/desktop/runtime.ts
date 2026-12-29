@@ -660,6 +660,17 @@ export async function computeOrderFlowNative(request: {
 }
 
 export type CrossDirection = "above" | "below" | "either";
+export type AlertEvalMode = "onEvent" | "onClosedBar";
+export type AlertDaemonState = "armed" | "sleeping" | "disconnected" | "catchUpComplete";
+
+export interface AlertDaemonStatus {
+  state: AlertDaemonState;
+  armedRuleCount: number;
+  feedConnected: boolean;
+  lastEventMs?: number | null;
+  lastCatchUpMs?: number | null;
+  detail?: string | null;
+}
 
 export type AlertCondition =
   | { kind: "horizontalCross"; level: number; direction: CrossDirection }
@@ -676,6 +687,7 @@ export interface PriceAlertRule {
   cooldownMs: number;
   lastTriggeredMs?: number | null;
   createdAtMs: number;
+  evalMode?: AlertEvalMode;
 }
 
 export interface AlertTriggerEvent {
@@ -688,6 +700,7 @@ export interface AlertTriggerEvent {
   direction: string;
   message: string;
   triggeredAtMs: number;
+  dedupKey?: string;
 }
 
 export async function listPriceAlertsNative(): Promise<PriceAlertRule[] | null> {
@@ -712,6 +725,41 @@ export async function evaluatePriceAlertTickNative(
 ): Promise<AlertTriggerEvent[] | null> {
   if (!isTauriRuntime()) return null;
   return invokeTauri<AlertTriggerEvent[]>("evaluate_price_alert_tick", { symbol, price, tsMs });
+}
+
+export async function evaluatePriceAlertClosedBarNative(
+  symbol: string,
+  open: number,
+  high: number,
+  low: number,
+  close: number,
+  closeTsMs: number,
+): Promise<AlertTriggerEvent[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<AlertTriggerEvent[]>("evaluate_price_alert_closed_bar", {
+    symbol,
+    open,
+    high,
+    low,
+    close,
+    closeTsMs,
+  });
+}
+
+export async function getAlertDaemonStatusNative(): Promise<AlertDaemonStatus | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<AlertDaemonStatus>("get_alert_daemon_status");
+}
+
+export async function setAlertDaemonFeedStateNative(
+  connected: boolean,
+  detail?: string,
+): Promise<AlertDaemonStatus | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<AlertDaemonStatus>("set_alert_daemon_feed_state", {
+    connected,
+    ...(detail ? { detail } : {}),
+  });
 }
 
 export async function listTriggeredAlertsNative(): Promise<AlertTriggerEvent[] | null> {

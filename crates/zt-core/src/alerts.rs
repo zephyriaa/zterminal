@@ -25,6 +25,52 @@ pub enum CrossDirection {
     Either,
 }
 
+/// Evaluation cadence for an armed alert rule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AlertEvalMode {
+    /// Evaluates immediately on each observed price/trade event.
+    #[default]
+    OnEvent,
+    /// Evaluates only when a bar closes, ignoring intrabar noise.
+    OnClosedBar,
+}
+
+/// Operational lifecycle state exposed by the desktop alert daemon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AlertDaemonState {
+    /// At least one rule is armed and the live feed is connected.
+    Armed,
+    /// Zero rules are currently armed.
+    Sleeping,
+    /// Rules are armed, but the live market stream is disconnected.
+    Disconnected,
+    /// Post-reconnect or post-gap catch-up evaluation finished cleanly.
+    CatchUpComplete,
+}
+
+/// Human-readable status snapshot reported by the desktop alert daemon.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertDaemonStatus {
+    /// High-level daemon lifecycle state.
+    pub state: AlertDaemonState,
+    /// Number of currently enabled alert rules.
+    pub armed_rule_count: usize,
+    /// Whether an active market stream is currently connected.
+    pub feed_connected: bool,
+    /// Epoch milliseconds of the most recently evaluated market event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_event_ms: Option<u64>,
+    /// Epoch milliseconds of the most recent completed catch-up sweep.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_catch_up_ms: Option<u64>,
+    /// Optional status detail explaining disconnect or catch-up reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
 /// Geometry and cross rule for an alert condition.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -152,6 +198,9 @@ pub struct PriceAlertRule {
     /// Rule creation timestamp in epoch milliseconds.
     #[serde(default)]
     pub created_at_ms: u64,
+    /// Whether the rule triggers on live events or only on closed bars.
+    #[serde(default)]
+    pub eval_mode: AlertEvalMode,
 }
 
 fn default_true() -> bool {
@@ -181,6 +230,9 @@ pub struct AlertTriggerEvent {
     pub message: String,
     /// Timestamp of the triggering tick in epoch milliseconds.
     pub triggered_at_ms: u64,
+    /// Deterministic deduplication key persisted by SQLite WAL storage.
+    #[serde(default)]
+    pub dedup_key: String,
 }
 
 /// Normalizes venue-specific symbol strings (`BTC_USDT`, `BTC-USDT-SWAP`, `BTCUSDT`)
@@ -203,6 +255,7 @@ pub fn normalize_alert_symbol(symbol: &str) -> String {
 pub struct AlertEngine {
     rules: Vec<PriceAlertRule>,
     last_prices: HashMap<String, (f64, u64)>,
+    last_bar_closes: HashMap<String, (f64, u64)>,
 }
 
 impl AlertEngine {
@@ -270,7 +323,10 @@ impl AlertEngine {
 
         if let Some((prev_price, prev_ts_ms)) = previous {
             for rule in &mut self.rules {
-                if !rule.enabled || normalize_alert_symbol(&rule.symbol) != key {
+                if !rule.enabled
+                    || rule.eval_mode != AlertEvalMode::OnEvent
+                    || normalize_alert_symbol(&rule.symbol) != key
+                {
                     continue;
                 }
                 if let Some(last) = rule.last_triggered_ms {
@@ -325,12 +381,110 @@ impl AlertEngine {
                         direction: dir.to_string(),
                         message,
                         triggered_at_ms: ts_ms,
+                        dedup_key: format!("{}:onEvent:{ts_ms}:{dir}", rule.id),
                     });
                 }
             }
         }
 
         self.last_prices.insert(key, (price, ts_ms));
+        triggered
+    }
+
+    /// Evaluates armed [`AlertEvalMode::OnClosedBar`] rules against one finalized candle.
+    pub fn evaluate_closed_bar(
+        &mut self,
+        symbol: &str,
+        open: f64,
+        high: f64,
+        low: f64,
+        close: f64,
+        close_ts_ms: u64,
+    ) -> Vec<AlertTriggerEvent> {
+        if !open.is_finite()
+            || !high.is_finite()
+            || !low.is_finite()
+            || !close.is_finite()
+            || close <= 0.0
+        {
+            return Vec::new();
+        }
+        let key = normalize_alert_symbol(symbol);
+        if key.is_empty() {
+            return Vec::new();
+        }
+
+        let previous = self.last_bar_closes.get(&key).copied();
+        let mut triggered = Vec::new();
+
+        for rule in &mut self.rules {
+            if !rule.enabled
+                || rule.eval_mode != AlertEvalMode::OnClosedBar
+                || normalize_alert_symbol(&rule.symbol) != key
+            {
+                continue;
+            }
+            if let Some(last) = rule.last_triggered_ms {
+                if rule.cooldown_ms > 0 && close_ts_ms.saturating_sub(last) < rule.cooldown_ms {
+                    continue;
+                }
+            }
+            let Some(curr_level) = rule.condition.level_at(close_ts_ms) else {
+                continue;
+            };
+            let prev_level = previous
+                .and_then(|(_, prev_ts)| rule.condition.level_at(prev_ts))
+                .unwrap_or(curr_level);
+            let prev_ref = previous.map_or(open, |(prev_close, _)| prev_close);
+
+            let crossed_above =
+                (prev_ref <= prev_level && close > curr_level) || (low <= curr_level && close > curr_level);
+            let crossed_below =
+                (prev_ref >= prev_level && close < curr_level) || (high >= curr_level && close < curr_level);
+
+            let fired_direction = match rule.condition.direction() {
+                CrossDirection::Above if crossed_above => Some("above"),
+                CrossDirection::Below if crossed_below => Some("below"),
+                CrossDirection::Either if crossed_above => Some("above"),
+                CrossDirection::Either if crossed_below => Some("below"),
+                _ => None,
+            };
+
+            if let Some(dir) = fired_direction {
+                rule.last_triggered_ms = Some(close_ts_ms);
+                if rule.once {
+                    rule.enabled = false;
+                }
+                let label = if rule.name.is_empty() {
+                    rule.symbol.clone()
+                } else {
+                    rule.name.clone()
+                };
+                let verb = if dir == "above" {
+                    "closed above"
+                } else {
+                    "closed below"
+                };
+                let message = format!(
+                    "{} {} {:.2} (close {:.2})",
+                    label, verb, curr_level, close
+                );
+                triggered.push(AlertTriggerEvent {
+                    rule_id: rule.id.clone(),
+                    symbol: key.clone(),
+                    name: label,
+                    drawing_id: rule.drawing_id.clone(),
+                    trigger_price: close,
+                    level_price: curr_level,
+                    direction: dir.to_string(),
+                    message,
+                    triggered_at_ms: close_ts_ms,
+                    dedup_key: format!("{}:closedBar:{close_ts_ms}:{dir}", rule.id),
+                });
+            }
+        }
+
+        self.last_bar_closes.insert(key, (close, close_ts_ms));
         triggered
     }
 }
@@ -364,6 +518,7 @@ mod tests {
             cooldown_ms,
             last_triggered_ms: None,
             created_at_ms: 1_000,
+            eval_mode: AlertEvalMode::OnEvent,
         }
     }
 
@@ -531,5 +686,44 @@ mod tests {
             .is_err());
         assert!(engine.evaluate_tick("BTCUSDT", f64::INFINITY, 1_000).is_empty());
         assert!(engine.evaluate_tick("BTCUSDT", -1.0, 2_000).is_empty());
+    }
+
+    #[test]
+    fn closed_bar_rules_skip_ticks_and_emit_deterministic_dedup_keys() {
+        let mut engine = AlertEngine::new();
+        let mut bar_rule = sample_rule(
+            "bar-breakout",
+            "BTCUSDT",
+            AlertCondition::HorizontalCross {
+                level: 100.0,
+                direction: CrossDirection::Above,
+            },
+            false,
+            60_000,
+        );
+        bar_rule.eval_mode = AlertEvalMode::OnClosedBar;
+        let tick_rule = sample_rule(
+            "tick-breakout",
+            "BTCUSDT",
+            AlertCondition::HorizontalCross {
+                level: 100.0,
+                direction: CrossDirection::Above,
+            },
+            false,
+            0,
+        );
+        engine.upsert_rule(bar_rule).unwrap();
+        engine.upsert_rule(tick_rule).unwrap();
+
+        assert!(engine.evaluate_tick("BTCUSDT", 99.0, 1_000).is_empty());
+        let tick_fired = engine.evaluate_tick("BTCUSDT", 101.0, 2_000);
+        assert_eq!(tick_fired.len(), 1);
+        assert_eq!(tick_fired[0].rule_id, "tick-breakout");
+        assert_eq!(tick_fired[0].dedup_key, "tick-breakout:onEvent:2000:above");
+
+        let bar_fired = engine.evaluate_closed_bar("BTCUSDT", 98.0, 102.0, 97.5, 101.5, 60_000);
+        assert_eq!(bar_fired.len(), 1);
+        assert_eq!(bar_fired[0].rule_id, "bar-breakout");
+        assert_eq!(bar_fired[0].dedup_key, "bar-breakout:closedBar:60000:above");
     }
 }

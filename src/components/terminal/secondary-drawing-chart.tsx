@@ -25,7 +25,7 @@ export function SecondaryDrawingChart({ pane, indicators, timezone, captureActiv
   const hydrated = useCustomization(state => state.hydrated);
   const defaults = useCustomization(state => state.preferences.chartDefaults);
   const workspaceId = useWorkspace(state => state.activeWorkspaceId);
-  const { provider } = useMarketStream(pane.symbol, { trades: 1, depth: false });
+  const { provider } = useMarketStream(pane.symbol, { trades: 1, depth: false, enabled: !snapshot });
   const contract = useMarketContract(pane.symbol, provider);
   const seed = useMemo(() => ({ workspaceId, chartId: pane.id, instrument: { provider: provider ?? "gateio" as const, exchange: contract.exchange, product: contract.product, nativeSymbol: contract.verified ? contract.symbol : pane.symbol }, timeframe: pane.timeframe, settings: defaultChartStyle(appearance, defaults) }), [appearance, defaults, workspaceId, pane.id, pane.symbol, pane.timeframe, provider, contract]);
   const fallback = useMemo(() => createChartDocument(seed), [seed]);

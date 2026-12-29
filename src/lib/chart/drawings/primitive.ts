@@ -272,7 +272,7 @@ export class DrawingPrimitive implements ISeriesPrimitive<Time> {
   detached() { this.attachedState = null; this.projected = []; }
   paneViews() { return [this.view]; }
   setSnapTarget(point: ScreenPoint | null) { this.snapTarget = point; this.attachedState?.requestUpdate(); }
-  setCoordinates(coordinates: DrawingCoordinates) { this.coordinates = coordinates; this.updateAllViews(); this.attachedState?.requestUpdate(); }
+  setCoordinates(coordinates: DrawingCoordinates | null) { this.coordinates = coordinates; this.updateAllViews(); this.attachedState?.requestUpdate(); }
   setDrawings(drawings: DrawingObject[], selectedId: string | null) { this.drawings = [...drawings].sort((a, b) => a.zOrder - b.zOrder); this.selectedId = selectedId; this.updateAllViews(); this.attachedState?.requestUpdate(); }
   updateAllViews() {
     if (!this.attachedState) return;

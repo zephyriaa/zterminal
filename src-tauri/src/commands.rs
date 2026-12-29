@@ -862,6 +862,43 @@ pub fn evaluate_price_alert_tick(
 }
 
 #[tauri::command]
+pub fn evaluate_price_alert_closed_bar(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    manager: State<'_, crate::alerts::AlertManager>,
+    symbol: String,
+    open: f64,
+    high: f64,
+    low: f64,
+    close: f64,
+    close_ts_ms: u64,
+) -> Result<Vec<zt_core::alerts::AlertTriggerEvent>, String> {
+    ensure_local_window(&window)?;
+    Ok(manager.on_closed_bar(Some(&app), &symbol, open, high, low, close, close_ts_ms))
+}
+
+#[tauri::command]
+pub fn get_alert_daemon_status(
+    window: WebviewWindow,
+    manager: State<'_, crate::alerts::AlertManager>,
+) -> Result<zt_core::alerts::AlertDaemonStatus, String> {
+    ensure_local_window(&window)?;
+    manager.daemon_status()
+}
+
+#[tauri::command]
+pub fn set_alert_daemon_feed_state(
+    window: WebviewWindow,
+    manager: State<'_, crate::alerts::AlertManager>,
+    connected: bool,
+    detail: Option<String>,
+) -> Result<zt_core::alerts::AlertDaemonStatus, String> {
+    ensure_local_window(&window)?;
+    manager.set_feed_connected(connected, detail.as_deref());
+    manager.daemon_status()
+}
+
+#[tauri::command]
 pub fn list_triggered_alerts(
     window: WebviewWindow,
     manager: State<'_, crate::alerts::AlertManager>,

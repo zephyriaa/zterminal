@@ -151,6 +151,184 @@ pub enum ValidationError {
     InvalidPrice,
 }
 
+/// Normalized price-level entry using integer ticks and quantity units.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PriceLevel {
+    /// Price expressed in the contract's integer tick scale.
+    pub price_ticks: i64,
+    /// Non-negative resting quantity in the contract's quantity scale (`0` deletes level).
+    pub quantity: i64,
+}
+
+/// Identifies the logical market-data channel carried by a normalized event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChannelKind {
+    /// Executed trade print stream.
+    Trades,
+    /// Full Level 2 order-book snapshot.
+    DepthSnapshot,
+    /// Incremental Level 2 order-book delta.
+    DepthDelta,
+    /// Explicit discontinuity or overload marker archived into the stream.
+    GapMarker,
+}
+
+/// Classifies why continuity was lost or a book/recorder reset occurred.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GapReason {
+    /// One or more upstream sequence IDs were skipped.
+    SequenceGap,
+    /// Venue checksum verification disagreed with the reconstructed book.
+    ChecksumMismatch,
+    /// Best bid reached or exceeded best ask.
+    CrossedBook,
+    /// Incremental updates arrived before a valid snapshot bridged continuity.
+    SnapshotRequired,
+    /// Bounded hot queue or delta buffer saturated and dropped updates.
+    RecorderOverload,
+}
+
+/// Normalized Level 2 order-book snapshot event.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DepthSnapshotEvent {
+    /// Envelope metadata.
+    pub header: EventHeader,
+    /// Dictionary-backed symbol identifier.
+    pub symbol_id: u32,
+    /// Exchange event time in UTC nanoseconds.
+    pub timestamp_ns: u64,
+    /// Local availability time used for leak-free deterministic replay.
+    pub available_at_ns: u64,
+    /// Monotonic connection epoch incremented across reconnects/resets.
+    pub connection_epoch: u32,
+    /// Venue sequence/update identifier covered by this snapshot.
+    pub last_update_id: u64,
+    /// Optional venue checksum (for example, OKX signed CRC32).
+    pub checksum: Option<i32>,
+    /// Resting bid levels in integer units.
+    pub bids: Vec<PriceLevel>,
+    /// Resting ask levels in integer units.
+    pub asks: Vec<PriceLevel>,
+}
+
+/// Normalized incremental Level 2 order-book delta event.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DepthDeltaEvent {
+    /// Envelope metadata.
+    pub header: EventHeader,
+    /// Dictionary-backed symbol identifier.
+    pub symbol_id: u32,
+    /// Exchange event time in UTC nanoseconds.
+    pub timestamp_ns: u64,
+    /// Local availability time used for leak-free deterministic replay.
+    pub available_at_ns: u64,
+    /// Monotonic connection epoch incremented across reconnects/resets.
+    pub connection_epoch: u32,
+    /// First update ID included in this delta batch.
+    pub first_update_id: u64,
+    /// Final update ID included in this delta batch.
+    pub final_update_id: u64,
+    /// Prior update ID required for strict continuity (Binance futures `pu` / OKX `prevSeqId`).
+    pub previous_update_id: Option<u64>,
+    /// Optional venue checksum (for example, OKX signed CRC32).
+    pub checksum: Option<i32>,
+    /// Changed bid levels (`quantity == 0` deletes the level).
+    pub bids: Vec<PriceLevel>,
+    /// Changed ask levels (`quantity == 0` deletes the level).
+    pub asks: Vec<PriceLevel>,
+}
+
+/// Explicit discontinuity event archived alongside normalized market data.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GapEvent {
+    /// Envelope metadata (`data_status` should be `DataStatus::Gap`).
+    pub header: EventHeader,
+    /// Dictionary-backed symbol identifier.
+    pub symbol_id: u32,
+    /// Exchange/source timestamp in UTC nanoseconds when detected.
+    pub timestamp_ns: u64,
+    /// Local availability time used for deterministic replay ordering.
+    pub available_at_ns: u64,
+    /// Connection epoch active when the discontinuity occurred.
+    pub connection_epoch: u32,
+    /// Next sequence identifier expected before the discontinuity.
+    pub expected_sequence: u64,
+    /// Sequence identifier actually observed after the discontinuity.
+    pub observed_sequence: u64,
+    /// Cause of the archived discontinuity.
+    pub reason: GapReason,
+}
+
+/// Unified normalized event stream envelope consumed by recorder and replay cursor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NormalizedEvent {
+    /// Executed trade event.
+    Trade(TradeEvent),
+    /// Full Level 2 order-book snapshot event.
+    DepthSnapshot(DepthSnapshotEvent),
+    /// Incremental Level 2 order-book delta event.
+    DepthDelta(DepthDeltaEvent),
+    /// Explicit discontinuity or overload marker.
+    Gap(GapEvent),
+}
+
+impl NormalizedEvent {
+    /// Returns the transport envelope header for this event.
+    #[must_use]
+    pub fn header(&self) -> &EventHeader {
+        match self {
+            Self::Trade(event) => &event.header,
+            Self::DepthSnapshot(event) => &event.header,
+            Self::DepthDelta(event) => &event.header,
+            Self::Gap(event) => &event.header,
+        }
+    }
+
+    /// Returns the timestamp when the event became locally usable for replay.
+    #[must_use]
+    pub fn available_at_ns(&self) -> u64 {
+        match self {
+            Self::Trade(event) => event.header.received_at_ns.max(event.timestamp_ns),
+            Self::DepthSnapshot(event) => event.available_at_ns,
+            Self::DepthDelta(event) => event.available_at_ns,
+            Self::Gap(event) => event.available_at_ns,
+        }
+    }
+
+    /// Returns the source/exchange event timestamp in UTC nanoseconds.
+    #[must_use]
+    pub fn timestamp_ns(&self) -> u64 {
+        match self {
+            Self::Trade(event) => event.timestamp_ns,
+            Self::DepthSnapshot(event) => event.timestamp_ns,
+            Self::DepthDelta(event) => event.timestamp_ns,
+            Self::Gap(event) => event.timestamp_ns,
+        }
+    }
+
+    /// Returns the dictionary-backed symbol identifier.
+    #[must_use]
+    pub fn symbol_id(&self) -> u32 {
+        match self {
+            Self::Trade(event) => event.symbol_id,
+            Self::DepthSnapshot(event) => event.symbol_id,
+            Self::DepthDelta(event) => event.symbol_id,
+            Self::Gap(event) => event.symbol_id,
+        }
+    }
+
+    /// Returns the logical channel classification for this event.
+    #[must_use]
+    pub fn channel(&self) -> ChannelKind {
+        match self {
+            Self::Trade(_) => ChannelKind::Trades,
+            Self::DepthSnapshot(_) => ChannelKind::DepthSnapshot,
+            Self::DepthDelta(_) => ChannelKind::DepthDelta,
+            Self::Gap(_) => ChannelKind::GapMarker,
+        }
+    }
+}
+
 /// Validates event-local invariants; sequence validation is stream stateful and
 /// lives in `zt-core`.
 pub fn validate_trade(event: &TradeEvent) -> Result<(), ValidationError> {
@@ -162,6 +340,17 @@ pub fn validate_trade(event: &TradeEvent) -> Result<(), ValidationError> {
     }
     if event.price_ticks <= 0 {
         return Err(ValidationError::InvalidPrice);
+    }
+    Ok(())
+}
+
+/// Validates a single Level 2 price-level update (`quantity == 0` removes the level).
+pub fn validate_price_level(level: &PriceLevel) -> Result<(), ValidationError> {
+    if level.price_ticks <= 0 {
+        return Err(ValidationError::InvalidPrice);
+    }
+    if level.quantity < 0 {
+        return Err(ValidationError::NonPositiveQuantity);
     }
     Ok(())
 }
