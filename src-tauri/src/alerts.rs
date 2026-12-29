@@ -192,6 +192,7 @@ impl AlertManager {
         }
     }
 
+    #[allow(dead_code)]
     pub fn mark_catch_up_complete(&self, ts_ms: u64) {
         if let Ok(mut guard) = self.inner.lock() {
             guard.catch_up_complete = true;

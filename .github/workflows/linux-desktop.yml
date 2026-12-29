@@ -86,7 +86,7 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends xvfb
           DEB_PATH="$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)"
-          sudo apt-get install -y "$DEB_PATH"
+          sudo apt-get install -y "./$DEB_PATH"
           set +e
           env -u DBUS_SESSION_BUS_ADDRESS WEBKIT_DISABLE_DMABUF_RENDERER=1 xvfb-run -a timeout 10s zterminal-desktop
           STATUS=$?

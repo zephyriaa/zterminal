@@ -1,10 +1,10 @@
-# ZTerminal Linux Desktop Preview — 0.2.3 (`desktop-v0.2.3`)
+# ZTerminal Linux Desktop Preview — 0.2.4 (`desktop-v0.2.4`)
 
-ZTerminal **0.2.3** is the Linux desktop preview release combining **Wave 1** (`P0` & `P1.1` audit fixes) and **Wave 2** (`P1.2` core event pipeline & SQLite WAL alert daemon), and fixing the `desktop-v0.2.2` Tauri minor-version mismatch (`tauri 2.12.7` / `@tauri-apps/api 2.12.5` / `@tauri-apps/cli 2.12.6`).
+ZTerminal **0.2.4** is the Linux desktop preview release combining **Wave 1** (`P0` & `P1.1` audit fixes) and **Wave 2** (`P1.2` core event pipeline & SQLite WAL alert daemon), and fixing the `desktop-v0.2.2` Tauri minor-version mismatch (`tauri 2.12.7` / `@tauri-apps/api 2.12.5` / `@tauri-apps/cli 2.12.6`).
 
-> **Preview & Signing Status:** Artifacts published for `desktop-v0.2.3` are **unsigned previews**. Verify every download against its published `.sha256` checksum before installing.
+> **Preview & Signing Status:** Artifacts published for `desktop-v0.2.4` are **unsigned previews**. Verify every download against its published `.sha256` checksum before installing.
 
-## What Changed in 0.2.3
+## What Changed in 0.2.4
 
 ### Packaging & Release Fixes
 - **Tauri 2.12 alignment:** Pinned `tauri = "~2.12"` in `src-tauri/Cargo.toml` and aligned `@tauri-apps/api` (`~2.12.5`) and `@tauri-apps/cli` (`~2.12.6`) so `.deb` and `.AppImage` builds pass Tauri's minor-version gate cleanly.
@@ -27,14 +27,14 @@ ZTerminal **0.2.3** is the Linux desktop preview release combining **Wave 1** (`
 ## Install & Verify (After Release Artifacts Publish)
 
 ```bash
-sha256sum -c ZTerminal_0.2.3_amd64.deb.sha256
+sha256sum -c ZTerminal_0.2.4_amd64.deb.sha256
 
 # Debian / Ubuntu (.deb):
-sudo apt install ./ZTerminal_0.2.3_amd64.deb
+sudo apt install ./ZTerminal_0.2.4_amd64.deb
 zterminal-desktop
 ```
 
-To upgrade from `0.2.1` or `0.2.2`, install the `0.2.3` `.deb` over the existing package; local workspaces and SQLite databases (`workstation.sqlite3`, `paper_execution.sqlite3`, `alerts.sqlite3`, and `research.sqlite3`) are preserved, and legacy `alerts.json` migrates once when `alerts.sqlite3` is empty. To roll back to `0.2.1`, run `sudo apt install --allow-downgrades ./ZTerminal_0.2.1_amd64.deb`.
+To upgrade from `0.2.1` or `0.2.2`, install the `0.2.4` `.deb` over the existing package; local workspaces and SQLite databases (`workstation.sqlite3`, `paper_execution.sqlite3`, `alerts.sqlite3`, and `research.sqlite3`) are preserved, and legacy `alerts.json` migrates once when `alerts.sqlite3` is empty. To roll back to `0.2.1`, run `sudo apt install --allow-downgrades ./ZTerminal_0.2.1_amd64.deb`.
 
 ## Known Issues & Limitations
 

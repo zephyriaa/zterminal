@@ -1,6 +1,6 @@
 [package]
 name = "zterminal-desktop"
-version = "0.2.3"
+version = "0.2.4"
 description = "ZTerminal native desktop client"
 authors = ["ZTerminal"]
 edition = "2021"
