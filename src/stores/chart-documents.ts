@@ -29,8 +29,9 @@ type State = {
   resetSettings: (id: string) => void;
   setVolumePane: (id: string, patch: { visible?: boolean; height?: number }) => void;
   setIndicators: (id: string, indicators: IndicatorInstanceV2[]) => void;
-  setOverlay: (id: string, overlay: ChartOverlayInstance) => void;
+  setOverlay: (id: string, overlay: ChartOverlayInstance, seed?: DocumentSeed) => void;
   removeOverlay: (id: string, overlayId: string) => void;
+  findDocumentByScope: (workspaceId: string, chartId: string, provider: string, canonicalSymbol: string) => ChartDocument | undefined;
   createDrawing: (id: string, type: DrawingType, anchors: DrawingAnchor[], style?: Partial<DrawingStyle>) => string | null;
   updateDrawing: (id: string, drawingId: string, patch: DrawingPatch) => void;
   deleteDrawing: (id: string, drawingId: string) => void;
@@ -130,11 +131,15 @@ export const useChartDocuments = create<State>()(persist((set, get) => ({
     const document = state.documents[id];
     return document ? { documents: { ...state.documents, [id]: { ...document, indicators, updatedAt: Date.now() } } } : state;
   }),
-  setOverlay: (id, overlay) => {
+  setOverlay: (id, overlay, seed) => {
     const sanitized = sanitizeChartOverlay(overlay);
     if (!sanitized) return;
     set(state => {
-      const document = state.documents[id];
+      let document = state.documents[id];
+      if (!document && seed) {
+        const created = createChartDocument(seed);
+        document = created.id === id ? created : { ...created, id };
+      }
       if (!document) return state;
       return {
         documents: {
@@ -157,6 +162,15 @@ export const useChartDocuments = create<State>()(persist((set, get) => ({
       },
     } : state;
   }),
+  findDocumentByScope: (workspaceId, chartId, provider, canonicalSymbol) => {
+    const target = canonicalSymbol.replace(/[-_]/g, "").replace(/SWAP$/i, "").toUpperCase();
+    return Object.values(get().documents).find(doc =>
+      doc.workspaceId === workspaceId &&
+      doc.chartId === chartId &&
+      doc.instrument.provider === provider &&
+      doc.instrument.nativeSymbol.replace(/[-_]/g, "").replace(/SWAP$/i, "").toUpperCase() === target,
+    );
+  },
   createDrawing: (id, type, anchors, style) => {
     const document = get().documents[id];
     if (!document || (type === "polyline" ? anchors.length < 2 : anchors.length !== drawingAnchorCount(type))) return null;

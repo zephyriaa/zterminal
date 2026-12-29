@@ -10,7 +10,6 @@ import {
   Columns2,
   Flame,
   Grid2X2,
-  Layers3,
   LineChart,
   Maximize2,
   RefreshCw,
@@ -22,6 +21,9 @@ import {
 } from "lucide-react";
 import type { ChartType } from "@/lib/chart/contracts";
 import type { Timeframe } from "@/lib/market/types";
+import type { BigOrdersCoverageReport } from "@/lib/market/historical-trades";
+import { formatCompactUsd } from "@/lib/chart/overlays/big-trades";
+import { ChartIndicatorsPopover, type ChartIndicatorsInspectorTarget } from "./chart-indicators-popover";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { MultiChartLayout } from "@/stores/multi-chart";
@@ -66,6 +68,7 @@ type Props = {
   hideToolbarReturnLive?: boolean;
   price: string;
   providerLabel: string;
+  flowScopeLabel?: string;
   dataStatus: string;
   statusReason?: string;
   chartType: ChartType;
@@ -73,7 +76,7 @@ type Props = {
   layout?: MultiChartLayout;
   onTimeframe: (timeframe: Timeframe) => void;
   onChartType: (chartType: ChartType) => void;
-  onIndicators: () => void;
+  onIndicators?: (open?: boolean) => void;
   onSettings: () => void;
   onReturnLive: () => void;
   onLayoutChange?: (layout: MultiChartLayout) => void;
@@ -83,18 +86,26 @@ type Props = {
   onRefresh?: () => void;
   overlays?: readonly ChartOverlayInstance[];
   onToggleOverlay?: (id: string) => void;
+  onSetOverlay?: (overlay: ChartOverlayInstance) => void;
+  onRemoveOverlay?: (id: string) => void;
   onSetBigTradesPreset?: (minimumNotional: number, autoThreshold: boolean) => void;
   onToggleOptionsSuite?: () => void;
   onOpenOptionsHub?: () => void;
+  bigOrdersCoverage?: BigOrdersCoverageReport | null;
+  bigOrdersResolvedThreshold?: number | null;
+  onBackfillBigOrders?: () => void;
 };
 
 export function ChartToolbar(props: Props) {
   const [showLayoutMenu, setShowLayoutMenu] = useState(false);
   const [showProviderMenu, setShowProviderMenu] = useState(false);
   const [showBigOrdersMenu, setShowBigOrdersMenu] = useState(false);
+  const [showIndicatorsPopover, setShowIndicatorsPopover] = useState(false);
+  const [initialInspector, setInitialInspector] = useState<ChartIndicatorsInspectorTarget>(null);
   const [hideCoinbase, setHideCoinbase] = useState(IS_DESKTOP_EXPORT);
   const providerButtonRef = useRef<HTMLButtonElement>(null);
   const layoutButtonRef = useRef<HTMLButtonElement>(null);
+  const indicatorsButtonRef = useRef<HTMLButtonElement>(null);
   const currentLayout = props.layout ?? "1";
   const overlays = props.overlays ?? [];
   const isOverlayOn = (id: string) => overlays.some(o => o.id === id && o.visible);
@@ -190,14 +201,24 @@ export function ChartToolbar(props: Props) {
       <span className="zt-toolbar-divider" aria-hidden="true" />
 
       {/* Analytics Shortcuts */}
-      <button
-        type="button"
-        className={cn("zt-chart-toolbar-button", props.indicatorsOpen && "is-active")}
-        onClick={props.onIndicators}
-      >
-        <Layers3 className="h-3 w-3" />
-        Indicators
-      </button>
+      <ChartIndicatorsPopover
+        open={showIndicatorsPopover}
+        onOpenChange={next => {
+          setShowIndicatorsPopover(next);
+          props.onIndicators?.(next);
+        }}
+        triggerRef={indicatorsButtonRef}
+        initialInspector={initialInspector}
+        onClearInitialInspector={() => setInitialInspector(null)}
+        overlays={overlays}
+        onSetOverlay={props.onSetOverlay}
+        onRemoveOverlay={props.onRemoveOverlay}
+        onOpenOptionsHub={props.onOpenOptionsHub}
+        bigOrdersCoverage={props.bigOrdersCoverage}
+        bigOrdersResolvedThreshold={props.bigOrdersResolvedThreshold}
+        onBackfillBigOrders={props.onBackfillBigOrders}
+        archived={props.archived}
+      />
 
       {/* OpenMarket-Simple 1-Click Flow Strip */}
       {!props.archived && props.onToggleOverlay && (
@@ -223,9 +244,34 @@ export function ChartToolbar(props: Props) {
                   <ChevronDown className="h-2.5 w-2.5" />
                 </button>
               </PopoverTrigger>
-              <PopoverContent align="start" className="zt-chart-toolbar-menu w-auto min-w-[168px] p-1.5">
-                <div className="px-1.5 pb-1 mb-1 text-[10px] text-[#a5a0b8] border-b border-white/[0.08] uppercase tracking-[0.1em] font-semibold">
-                  Big Orders Threshold
+              <PopoverContent align="start" className="zt-chart-toolbar-menu w-auto min-w-[216px] p-1.5">
+                <div className="px-1.5 pb-1 mb-1 border-b border-white/[0.08] flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-[#a6b7c7] uppercase tracking-[0.1em] font-semibold">Big Orders</span>
+                  <span className="font-mono text-[9.5px] text-[#9ac7e5]">
+                    {bigSettings?.detectionMode === "burst_clusters" ? "Burst Clusters" : "Large Trades"}
+                  </span>
+                </div>
+                <div className="px-1.5 pb-1.5 mb-1 border-b border-white/[0.06] text-[10px] text-[#a6b7c7] space-y-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Effective</span>
+                    <span className="font-mono text-[#f1f5f9]">
+                      {bigSettings?.autoThreshold
+                        ? `Auto → ${formatCompactUsd(props.bigOrdersResolvedThreshold ?? bigSettings.minimumNotional)}`
+                        : `≥ ${formatCompactUsd(bigSettings?.minimumNotional ?? 50_000)}`}
+                    </span>
+                  </div>
+                  {props.bigOrdersCoverage && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span>Coverage</span>
+                      <span className={cn(
+                        "font-mono",
+                        props.bigOrdersCoverage.state === "covered" ? "text-emerald-300" :
+                        props.bigOrdersCoverage.state === "unavailable" ? "text-rose-300" : "text-amber-300",
+                      )}>
+                        {props.bigOrdersCoverage.label}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="grid grid-cols-1 gap-0.5">
                   {[
@@ -246,7 +292,7 @@ export function ChartToolbar(props: Props) {
                         }}
                         className={cn(
                           "w-full text-left px-2 py-1 rounded-[4px] text-[11px] transition-colors hover:bg-white/[0.06] flex items-center justify-between",
-                          active ? "text-emerald-300 bg-emerald-500/10 font-semibold" : "text-[#cfcadc]"
+                          active ? "text-emerald-300 bg-emerald-500/10 font-semibold" : "text-[#c4d2de]"
                         )}
                       >
                         <span>{preset.label}</span>
@@ -254,6 +300,17 @@ export function ChartToolbar(props: Props) {
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowBigOrdersMenu(false);
+                      setInitialInspector({ kind: "big-orders" });
+                      setShowIndicatorsPopover(true);
+                    }}
+                    className="mt-1 w-full rounded-[4px] border border-[#344b5f] bg-[#233341]/70 px-2 py-1 text-center text-[10.5px] font-medium text-[#9ac7e5] hover:bg-[#538bb2]/25"
+                  >
+                    Inspect Big Orders…
+                  </button>
                 </div>
               </PopoverContent>
             </Popover>
@@ -410,6 +467,7 @@ export function ChartToolbar(props: Props) {
           >
             <i />
             {props.dataStatus}
+            {props.flowScopeLabel && <span className="ml-1 hidden opacity-75 2xl:inline">· {props.flowScopeLabel}</span>}
           </span>
         </>
       )}
@@ -427,7 +485,7 @@ export function ChartToolbar(props: Props) {
               aria-expanded={showLayoutMenu}
               className={cn(
                 "zt-chart-toolbar-button flex items-center gap-1 px-1.5",
-                currentLayout !== "1" && "is-active font-semibold text-[#c8b6f6]"
+                currentLayout !== "1" && "is-active font-semibold text-[#9ac7e5]"
               )}
               aria-label={`Multi-Chart Layout Grid (${currentLayout})`}
               title={`Multi-Chart Layout Grid (${currentLayout})`}

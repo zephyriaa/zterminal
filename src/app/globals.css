@@ -1265,7 +1265,7 @@ html[data-terminal-density="compact"] .zt-reference-body { height: calc(100dvh -
 @media (max-width:767px) { .zt-volume-profile { right:4px; width:84px; opacity:.76; }.zt-volume-profile-level span { display:none; }.zt-volume-profile-levels { padding-left:20px; }.zt-volume-profile-key { font-size:10px; } }
 .zt-market-context-strip { position:absolute; left:10px; bottom:44px; z-index:12; display:flex; max-width:calc(100% - 20px); flex-wrap:wrap; gap:5px 10px; padding:4px 8px; border:1px solid rgba(139,155,192,.16); border-radius:5px; background:rgba(7,11,20,.82); color:#8d9ab2; font:10px/1.2 var(--font-geist-mono,ui-monospace,monospace); pointer-events:none; backdrop-filter:blur(6px); }
 .zt-market-context-strip span { white-space:nowrap; }
-.zt-market-context-strip b { margin-right:4px; color:#a997e6; font-size:10px; letter-spacing:.08em; }
+.zt-market-context-strip b { margin-right:4px; color:#9ac7e5; font-size:10px; letter-spacing:.08em; }
 @media (max-width:767px) { .zt-market-context-strip { left:5px; bottom:40px; max-width:calc(100% - 10px); gap:3px 6px; font-size:10px; }.zt-market-context-strip span:nth-child(3) { display:none; } }
 
 /* On small screens auxiliary windows become contained modal surfaces. The

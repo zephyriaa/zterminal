@@ -137,6 +137,7 @@ export const useMultiChart = create<MultiChartState>()(
     {
       name: "zterminal.multi-chart.v1",
       version: 2,
+      migrate: (persisted) => persisted as MultiChartState,
       storage: createJSONStorage(() => legacyWorkspaceStorage),
       skipHydration: true,
       merge: (persisted, current) => {

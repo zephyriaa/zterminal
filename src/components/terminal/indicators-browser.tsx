@@ -37,6 +37,8 @@ export function IndicatorsBrowser(props: BrowserProps) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [activeSearchIdx, setActiveSearchIdx] = useState(0);
+  const [presetUndo, setPresetUndo] = useState<{ label: string; previousOverlays: ChartOverlayInstance[] } | null>(null);
   const overlays = props.overlays ?? [];
 
   const filteredIndicators = useMemo(() => {
@@ -80,6 +82,7 @@ export function IndicatorsBrowser(props: BrowserProps) {
   const applyBundle = (bundleId: string) => {
     const bundle = WORKFLOW_BUNDLES.find(b => b.id === bundleId);
     if (!bundle) return;
+    const previousOverlays = structuredClone(overlays.filter(o => o.visible));
     for (const def of OVERLAY_REGISTRY) {
       if (bundle.overlayIds.includes(def.id as never)) {
         const created = createDefaultOverlay(def.id);
@@ -88,11 +91,47 @@ export function IndicatorsBrowser(props: BrowserProps) {
         props.onRemoveOverlay?.(def.id);
       }
     }
+    setPresetUndo({ label: bundle.label, previousOverlays });
     setNotice(`Applied ${bundle.label} preset.`);
   };
 
+  const undoBundle = () => {
+    if (!presetUndo) return;
+    const restoreIds = new Set(presetUndo.previousOverlays.map(o => o.id));
+    for (const def of OVERLAY_REGISTRY) {
+      if (!restoreIds.has(def.id)) props.onRemoveOverlay?.(def.id);
+    }
+    for (const prev of presetUndo.previousOverlays) props.onSetOverlay?.(prev);
+    setNotice(`Restored overlays prior to ${presetUndo.label}.`);
+    setPresetUndo(null);
+  };
+
   return <div className="zt-study-browser">
-    <div className="zt-study-search"><Search size={14} /><input autoFocus aria-label="Search indicators" placeholder="Search RSI, Big Orders, Heatmap, CVD, Options, GEX…" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key !== "Escape") return; if (query) setQuery(""); else dock.focusPanel("chart"); }} /></div>
+    <div className="zt-study-search"><Search size={14} /><input autoFocus aria-label="Search indicators" placeholder="Search RSI, Big Orders, Heatmap, CVD, Options, GEX…" value={query} onChange={event => { setQuery(event.target.value); setActiveSearchIdx(0); }} onKeyDown={event => {
+      const combined = [
+        ...filteredIndicators.map(item => ({ kind: "study" as const, id: item.id })),
+        ...filteredOverlays.map(item => ({ kind: "overlay" as const, def: item })),
+      ];
+      if (event.key === "ArrowDown" && combined.length) {
+        event.preventDefault();
+        setActiveSearchIdx(i => (i + 1) % combined.length);
+        return;
+      }
+      if (event.key === "ArrowUp" && combined.length) {
+        event.preventDefault();
+        setActiveSearchIdx(i => (i - 1 + combined.length) % combined.length);
+        return;
+      }
+      if (event.key === "Enter" && combined[activeSearchIdx]) {
+        event.preventDefault();
+        const picked = combined[activeSearchIdx];
+        if (picked.kind === "study") addIndicator(picked.id);
+        else toggleOverlay(picked.def);
+        return;
+      }
+      if (event.key !== "Escape") return;
+      if (query) { setQuery(""); setActiveSearchIdx(0); } else dock.focusPanel("chart");
+    }} /></div>
     <div className="px-2 pt-2 pb-1 flex flex-wrap gap-1" aria-label="Quick workflow presets">
       {WORKFLOW_BUNDLES.map(bundle => (
         <button
@@ -106,6 +145,15 @@ export function IndicatorsBrowser(props: BrowserProps) {
           {bundle.label}
         </button>
       ))}
+      {presetUndo && (
+        <button
+          type="button"
+          onClick={undoBundle}
+          className="rounded-[5px] border border-[#9ac7e5]/45 bg-[#538bb2]/22 px-2 py-1 text-[10px] font-semibold text-[#f1f5f9] hover:bg-[#538bb2]/36"
+        >
+          Undo {presetUndo.label}
+        </button>
+      )}
     </div>
     <div className="zt-study-filters" aria-label="Indicator categories">{CATEGORIES.map(value => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{value}{value === "On chart" ? ` (${instances.length + activeOverlays.length})` : ""}</button>)}</div>
     <p className="zt-study-help">100% local compute. Zero server calls. Settings persist automatically with this chart.</p>

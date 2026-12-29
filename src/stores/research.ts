@@ -32,7 +32,7 @@ type State = {
   verifyInstrument: () => Promise<void>;
   reportTab: "Overview" | "Performance" | "Trades" | "Risk" | "Monte Carlo" | "Logs" | "Validation" | "Execution assumptions";
   setSource: (source: string) => void; configure: (patch: Partial<ResearchConfig>) => void; selectScript: (id: string) => void; createScript: (name?: string, source?: string, kind?: "strategy" | "indicator") => void;
-  connect: (code?: string) => Promise<void>; save: (name?: string, copy?: boolean) => Promise<void>; deleteScript: () => Promise<void>; run: () => Promise<void>; rerunIndicator: (artifactId: string, params: Record<string, number | string | boolean>) => Promise<void>; cancel: () => Promise<void>; openResult: (id: string) => Promise<void>; analyze: (seed: number, simulations: number) => Promise<void>;
+  connect: (code?: string) => Promise<void>; save: (name?: string, copy?: boolean) => Promise<void>; deleteScript: () => Promise<void>; run: (options?: { frozenDataset?: Dataset; frozenInstrument?: ResearchInstrument }) => Promise<void>; rerunIndicator: (artifactId: string, params: Record<string, number | string | boolean>) => Promise<void>; cancel: () => Promise<void>; openResult: (id: string) => Promise<void>; analyze: (seed: number, simulations: number) => Promise<void>;
 };
 let abort: AbortController | null = null;
 let jobGeneration = 0;
@@ -243,7 +243,7 @@ export const useResearch = create<State>()(persist((set, get) => ({
       if (!get().activeId) get().createScript();
     } catch (error) { set({ error: (error as Error).message }); }
   },
-  run: async () => {
+  run: async (options) => {
     if (!finished(get().job)) return;
     if (get().connection !== "connected") { set({ error: "Connect a compatible ZTerminal Helper before running." }); return; }
     const generation = ++jobGeneration;
@@ -258,8 +258,8 @@ export const useResearch = create<State>()(persist((set, get) => ({
       validateConfig(config);
       const modern = get().helperFeatures.includes("adaptive_execution_v1");
       if (!modern) Object.assign(config, { autoWarmup: false, autoValidation: false, guardrails: false, impactModel: "fixed", exchangeProfile: "custom", fundingMode: "none" });
-      let instrument = get().instrument;
-      if (!instrument || instrument.provider !== config.provider || instrument.symbol !== config.symbol) {
+      let instrument = options?.frozenInstrument ?? get().instrument;
+      if (!options?.frozenInstrument && (!instrument || instrument.provider !== config.provider || instrument.symbol !== config.symbol)) {
         await get().verifyInstrument();
         if (signal.aborted || generation !== jobGeneration) return;
         instrument = get().instrument;
@@ -279,7 +279,7 @@ export const useResearch = create<State>()(persist((set, get) => ({
         const required = Object.entries(inspected.parameters).filter(([key, spec]) => spec.required && inspected.resolvedParams[key] === undefined).map(([key]) => key);
         if (required.length) throw new Error(`Set required parameters: ${required.join(", ")}.`);
         resolvedParams = inspected.resolvedParams;
-        if (config.autoWarmup) {
+        if (config.autoWarmup && !options?.frozenDataset) {
           if (inspected.warnings.some(w => w.includes("unresolved")) && !config.warmupBars) throw new Error("A dynamic indicator lookback could not be resolved. Set manual warm-up bars before running.");
           const warmup = Math.max(config.warmupBars ?? 0, inspected.warmupBars, config.impactModel === "atr_volume_v1" ? 21 : 0);
           config.evaluationFrom = config.from;
@@ -293,7 +293,7 @@ export const useResearch = create<State>()(persist((set, get) => ({
       }
       set({ job: { id: "preparing", stage: "loading_data" } });
       const query = new URLSearchParams({ provider: config.provider, symbol: config.symbol, timeframe: config.timeframe, from: String(config.from), to: String(config.to) });
-      let dataset = await helper.dataset(config);
+      let dataset = options?.frozenDataset ?? await helper.dataset(config);
       if (signal.aborted || generation !== jobGeneration) return;
       if (!dataset) {
         const rangeIssue = researchRangeIssue(config);

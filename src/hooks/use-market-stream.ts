@@ -222,9 +222,9 @@ export interface MarketStream {
   tradeStatus?: DataStatus; depthStatus?: DataStatus; observations?: OrderFlowSession | null;
   observation?: ReturnType<OrderFlowSession["getSnapshot"]>;
   derivatives: DerivativesEvent | null; derivativesHistory: DerivativesEvent[]; liquidations: LiquidationEvent[];
-  health: FeedHealth | null; state: StreamState; dataStatus: DataStatus; provider: ProviderId;
+  health: FeedHealth | null; state: StreamState; streamState?: StreamState; dataStatus: DataStatus; provider: ProviderId;
   transport?: "direct" | "gateway"; effectiveProvider?: ProviderId; gatewayProvider?: ProviderId; environment: "live" | "simulation";
-  nativeSymbol: string | null; canonicalSymbol: string | null; product: "future" | "perpetual" | "equity" | "index" | null; integrity: "simulated" | "provider-stream" | "unavailable"; sourceTimestamp?: number; retrievedAt?: number; reason?: string;
+  nativeSymbol: string | null; canonicalSymbol: string | null; product: "future" | "perpetual" | "equity" | "index" | null; integrity: "simulated" | "provider-stream" | "unavailable"; sourceTimestamp?: number; retrievedAt?: number; reason?: string; streamReason?: string;
 }
 
 export function useMarketStream(symbol: string, options?: { trades?: number; depth?: boolean; liquidations?: number }) {
@@ -329,21 +329,23 @@ export function useMarketStream(symbol: string, options?: { trades?: number; dep
   const connected = current && !["reconnecting", "disconnected", "unavailable"].includes(view.state);
   const tradesReady = connected && (provider === "mock" || (health?.streams?.trades.state ?? health?.state) === "LIVE");
   const depthReady = connected && (provider === "mock" || (health?.streams?.depth.state ?? health?.state) === "LIVE");
-  const ready = tradesReady && depthReady;
+  const ready = wantDepth ? tradesReady && depthReady : tradesReady;
   useEffect(() => { acceptingTrades.current = tradesReady; }, [tradesReady]);
-  const dataStatus = !native ? "UNAVAILABLE" : tradesReady || depthReady ? provider === "mock" ? "SIMULATED" : ready ? "LIVE" : "DEGRADED" : view.dataStatus === "LIVE" && !ready ? health?.state === "STALE" ? "STALE" : health?.state === "UNAVAILABLE" ? "UNAVAILABLE" : health?.state === "DEGRADED" || health?.state === "GAP_DETECTED" ? "DEGRADED" : "DISCONNECTED" : view.dataStatus;
-  const state: StreamState = !native ? "unavailable" : tradesReady || depthReady ? "connected" : dataStatus === "STALE" ? "stale" : dataStatus === "DEGRADED" ? "degraded" : view.state === "connected" && !ready ? "connecting" : view.state;
+  const dataStatus = !native ? "UNAVAILABLE" : tradesReady || (wantDepth && depthReady) ? provider === "mock" ? "SIMULATED" : ready ? "LIVE" : "DEGRADED" : view.dataStatus === "LIVE" && !ready ? health?.state === "STALE" ? "STALE" : health?.state === "UNAVAILABLE" ? "UNAVAILABLE" : health?.state === "DEGRADED" || health?.state === "GAP_DETECTED" ? "DEGRADED" : "DISCONNECTED" : view.dataStatus;
+  const state: StreamState = !native ? "unavailable" : tradesReady || (wantDepth && depthReady) ? "connected" : dataStatus === "STALE" ? "stale" : dataStatus === "DEGRADED" ? "degraded" : view.state === "connected" && !ready ? "connecting" : view.state;
+  const resolvedReason = !native ? "No supported native instrument mapping" : ready ? health?.reason : health?.reason ?? view.reason ?? (!ready ? "Waiting for matching instrument data and health" : undefined);
   useEffect(() => {
     const workspace = useWorkspace.getState();
     if (native && streamSymbol(workspace.symbol, provider) === native) workspace.setConnection({ state, dataStatus, provider, environment: provider === "mock" ? "simulation" : "live" });
   }, [native, provider, state, dataStatus]);
   return {
     trades: tradesReady ? observedTrades : emptyTrades, lastTrade: tradesReady ? observedTrades.at(-1) ?? null : null, quote: tradesReady || depthReady ? quote : null, depth: depthReady ? observation.depth?.levels ?? [] : [], depthSnapshot: depthReady ? observation.depth : null,
-    tradeStatus: tradesReady ? provider === "mock" ? "SIMULATED" : "LIVE" : "UNAVAILABLE", depthStatus: depthReady ? provider === "mock" ? "SIMULATED" : "LIVE" : "UNAVAILABLE", observations: current ? observations : null, observation: current && observations ? observation : undefined,
+    tradeStatus: tradesReady ? provider === "mock" ? "SIMULATED" : "LIVE" : "UNAVAILABLE", depthStatus: !wantDepth ? "DISCONNECTED" : depthReady ? provider === "mock" ? "SIMULATED" : "LIVE" : "UNAVAILABLE", observations: current ? observations : null, observation: current && observations ? observation : undefined,
     derivatives: ready ? derivatives : null, derivativesHistory: ready ? derivativesHistory : [], liquidations: ready ? liquidations : [],
-    health: current ? health : null, state, dataStatus, provider,
+    health: current ? health : null, state, streamState: state, dataStatus, provider,
     transport: directFeed ? "direct" : "gateway", effectiveProvider: tradesReady || depthReady ? gateway.provider : undefined, gatewayProvider: directFeed ? undefined : gateway.provider, environment: provider === "mock" ? "simulation" : "live",
     product: provider === "mock" ? CONTRACTS[symbol.toUpperCase()]?.product ?? null : native ? "perpetual" : null, nativeSymbol: native, canonicalSymbol: native?.replace(/-SWAP$/, "").replace(/[_-]/g, "") ?? null, integrity: ready ? provider === "mock" ? "simulated" : "provider-stream" : "unavailable", sourceTimestamp: ready ? Math.max(observedTrades.at(-1)?.timestamp ?? 0, quote?.timestamp ?? 0) || undefined : undefined, retrievedAt: current ? health?.updatedAt : undefined,
-    reason: !native ? "No supported native instrument mapping" : ready ? health?.reason : health?.reason ?? view.reason ?? (!ready ? "Waiting for matching instrument data and health" : undefined),
+    reason: resolvedReason,
+    streamReason: resolvedReason,
   } satisfies MarketStream;
 }

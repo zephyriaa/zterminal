@@ -843,6 +843,7 @@ export class PublicMarketDataProvider {
         exchange: "BINANCE",
         timestamp: safeNumber(raw.T),
         sequence: safeNumber(raw.a),
+        eventId: String(raw.a),
         price: safeNumber(raw.p),
         quantity: safeNumber(raw.q),
         side: raw.m === true ? "sell" : "buy",
@@ -943,6 +944,7 @@ export class PublicMarketDataProvider {
             safeNumber(trade.create_time_ms ?? trade.create_time) *
             (trade.create_time_ms ? 1 : 1000),
           sequence: safeNumber(trade.id),
+          eventId: String(trade.id),
           price: safeNumber(trade.price),
           quantity: Math.abs(size),
           side: size >= 0 ? "buy" : "sell",

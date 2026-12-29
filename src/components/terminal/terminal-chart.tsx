@@ -49,6 +49,15 @@ import {
   sanitizeOptionsFlowSettings,
 } from "@/lib/chart/overlays/contracts";
 import { formatCompactUsd, type BigTradeCluster } from "@/lib/chart/overlays/big-trades";
+import {
+  backfillHistoricalTrades,
+  evaluateBigOrdersCoverage,
+  historicalTradeGranularity,
+  supportsHistoricalTrades,
+  tradeVenueLabel,
+  type BigOrdersCoverageReport,
+  type VenueTradeCoverage,
+} from "@/lib/market/historical-trades";
 import { BigTradesPrimitive } from "@/lib/chart/overlays/big-trades-primitive";
 import { FootprintPrimitive, computeFootprintCandlesAsync, type FootprintCandle } from "@/lib/chart/overlays/footprint-primitive";
 import { GexLevelsPrimitive } from "@/lib/chart/overlays/gex-levels-primitive";
@@ -153,6 +162,8 @@ interface ChartProps {
   overlays?: ChartOverlayInstance[];
   paneId?: string;
   linkGroup?: string;
+  onBigOrdersCoverage?: (coverage: BigOrdersCoverageReport | null, resolvedThreshold: number | null) => void;
+  onHistoryMeta?: (meta: { status: string; venueScope: string; barCount: number }) => void;
 }
 
 function themeVar(name: string, fallback: string): string {
@@ -205,6 +216,8 @@ export function TerminalChart({
   overlays = [],
   paneId,
   linkGroup,
+  onBigOrdersCoverage,
+  onHistoryMeta,
 }: ChartProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -261,6 +274,9 @@ export function TerminalChart({
   const [archiveStatus, setArchiveStatus] = useState<string | null>(null);
   const [hoveredBigTrade, setHoveredBigTrade] = useState<BigTradeCluster | null>(null);
   const [hoveredOptionPrint, setHoveredOptionPrint] = useState<OptionFlowPrint | null>(null);
+  const [tradeCoverage, setTradeCoverage] = useState<VenueTradeCoverage | null>(null);
+  const [backfillNonce, setBackfillNonce] = useState(0);
+  const lastAutoBackfillKeyRef = useRef<string | null>(null);
 
   const activeHeatmap = useMemo(() => overlays.some(o => o.id === HEATMAP_OVERLAY_ID && o.visible), [overlays]);
   const activeFootprintSettings = useMemo<FootprintOverlaySettings | null>(() => {
@@ -687,12 +703,12 @@ function applyZTerminalWatermark(
   ctx.fill();
 
   // Accent hairline border
-  ctx.strokeStyle = "rgba(142, 114, 232, 0.45)";
+  ctx.strokeStyle = "rgba(154, 199, 229, 0.45)";
   ctx.lineWidth = Math.max(1, Math.round(1 * scale));
   ctx.stroke();
 
   // Draw Brand Name
-  ctx.fillStyle = "#a78bfa";
+  ctx.fillStyle = "#9ac7e5";
   ctx.font = `bold ${Math.round(11 * scale)}px "Geist Mono", "JetBrains Mono", monospace, sans-serif`;
   ctx.textBaseline = "middle";
   ctx.fillText(brand, badgeX + Math.round(10 * scale), badgeY + badgeHeight / 2);
@@ -1124,18 +1140,204 @@ function applyZTerminalWatermark(
   }, [chartType, contract.tickSize]);
 
   useEffect(() => {
+    const onBackfill = () => setBackfillNonce(n => n + 1);
+    window.addEventListener("zterminal:backfill-big-orders", onBackfill);
+    return () => window.removeEventListener("zterminal:backfill-big-orders", onBackfill);
+  }, []);
+
+  // Report live candle history scope & status so FeedInspector separates Candles vs Trades vs Depth.
+  useEffect(() => {
+    if (!onHistoryMeta) return;
+    const venueScope = snapshot
+      ? `${(snapshotContract?.exchange ?? "ARCHIVE").toUpperCase()} archive`
+      : isAggregated
+        ? "4-venue candles (Gate/Binance/Bybit/OKX)"
+        : `${tradeVenueLabel(provider)} candles`;
+    const status = snapshot
+      ? "HISTORICAL"
+      : loading
+        ? "SYNCING"
+        : err && !bars.length
+          ? "UNAVAILABLE"
+          : activeHistory?.dataStatus ?? (bars.length ? "HISTORICAL" : "UNAVAILABLE");
+    onHistoryMeta({ status, venueScope, barCount: availableBars.length });
+  }, [onHistoryMeta, snapshot, snapshotContract?.exchange, isAggregated, provider, loading, err, bars.length, activeHistory?.dataStatus, availableBars.length]);
+
+  // Bounded historical trade backfill for Big Orders / CVD / Footprint on Gate.io & Binance.
+  useEffect(() => {
+    if (snapshot || (!activeBigTradesSettings && !activeCvd && !activeFootprintSettings)) return;
+    if (!observations || !bars.length) return;
+    const nativeSymbol = contract.verified ? contract.symbol : symbol;
+    if (!supportsHistoricalTrades(provider)) {
+      setTradeCoverage({
+        provider: provider as any,
+        symbol: nativeSymbol,
+        supported: false,
+        granularity: historicalTradeGranularity(provider),
+        loading: false,
+        earliestMs: null,
+        latestMs: null,
+        fetchedRanges: [],
+        tradeCount: 0,
+        error: `Historical trade backfill supports Gate.io and Binance only (not ${tradeVenueLabel(provider)}).`,
+        capped: false,
+      });
+      return;
+    }
+
+    const reqKey = `${provider}:${nativeSymbol}:${timeframe}:${backfillNonce}`;
+    if (backfillNonce === 0 && lastAutoBackfillKeyRef.current === reqKey) return;
+    lastAutoBackfillKeyRef.current = reqKey;
+
+    let fromMs = bars[0].t;
+    let toMs = bars[bars.length - 1].t + intervalMs(timeframe);
+    try {
+      const range = chartRef.current?.timeScale().getVisibleRange();
+      if (range && typeof range.from === "number" && typeof range.to === "number" && range.to > range.from) {
+        const span = (range.to - range.from) * 1000;
+        const margin = Math.max(intervalMs(timeframe), span * 0.1);
+        fromMs = Math.max(bars[0].t, range.from * 1000 - margin);
+        toMs = Math.min(Date.now(), range.to * 1000 + margin);
+      }
+    } catch { /* Fall back to bounded recent tail. */ }
+    // Keep automatic backfill tightly bounded to at most 4 hours so exchanges stay fast and friendly.
+    const maxSpanMs = 4 * 60 * 60 * 1000;
+    if (toMs - fromMs > maxSpanMs) fromMs = toMs - maxSpanMs;
+    toMs = Math.min(Date.now(), toMs);
+    if (toMs <= fromMs) return;
+
+    const controller = new AbortController();
+    setTradeCoverage(prev => ({
+      provider,
+      symbol: nativeSymbol,
+      supported: true,
+      granularity: historicalTradeGranularity(provider),
+      loading: true,
+      earliestMs: prev?.provider === provider ? prev.earliestMs : null,
+      latestMs: prev?.provider === provider ? prev.latestMs : null,
+      fetchedRanges: prev?.provider === provider ? prev.fetchedRanges : [],
+      tradeCount: prev?.provider === provider ? prev.tradeCount : 0,
+      error: null,
+      capped: false,
+    }));
+
+    void backfillHistoricalTrades(provider, nativeSymbol, fromMs, toMs, {
+      signal: controller.signal,
+      skipCache: backfillNonce > 0,
+      maxPages: 4,
+      maxTrades: 4_000,
+    }).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.trades.length > 0) {
+        observations.ingestHistoricalTrades(result.trades);
+      }
+      setTradeCoverage(result.coverage);
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      setTradeCoverage(prev => ({
+        provider,
+        symbol: nativeSymbol,
+        supported: true,
+        granularity: historicalTradeGranularity(provider),
+        loading: false,
+        earliestMs: prev?.provider === provider ? prev.earliestMs : null,
+        latestMs: prev?.provider === provider ? prev.latestMs : null,
+        fetchedRanges: prev?.provider === provider ? prev.fetchedRanges : [],
+        tradeCount: prev?.provider === provider ? prev.tradeCount : 0,
+        error: error instanceof Error ? error.message : String(error),
+        capped: false,
+      }));
+    });
+
+    return () => { controller.abort(); };
+  }, [snapshot, activeBigTradesSettings, activeCvd, activeFootprintSettings, observations, bars.length, provider, contract.verified, contract.symbol, symbol, timeframe, backfillNonce]);
+
+  const bigOrdersEval = useMemo(() => {
+    if (!activeBigTradesSettings) return null;
+    if (snapshot || !observations) {
+      return {
+        clusters: [] as BigTradeCluster[],
+        resolvedThreshold: activeBigTradesSettings.minimumNotional,
+        inputTradeCount: 0,
+        coverage: evaluateBigOrdersCoverage({
+          provider,
+          visibleFrom: availableBars[0]?.t ?? null,
+          visibleTo: availableBars.length ? availableBars[availableBars.length - 1].t + intervalMs(timeframe) : null,
+          coverage: null,
+          matchedCount: 0,
+          tradeCount: 0,
+          resolvedThreshold: activeBigTradesSettings.minimumNotional,
+          isReplay: effectiveReplayIndex != null,
+          isSnapshot: Boolean(snapshot),
+        }),
+      };
+    }
+
+    const replayFromMs = effectiveReplayIndex != null ? (availableBars[0]?.t ?? null) : null;
+    const replayCutoffMs = effectiveReplayIndex != null && availableBars.length
+      ? availableBars[availableBars.length - 1].t + intervalMs(timeframe)
+      : null;
+
+    const result = observations.bigTradesArchive(contract.tickSize, activeBigTradesSettings, {
+      fromMs: replayFromMs ?? undefined,
+      cutoffMs: replayCutoffMs ?? undefined,
+      observation,
+    });
+
+    const combined = observations.getCombinedTrades(observation);
+    const effectiveEarliest = combined[0]?.timestamp ?? tradeCoverage?.earliestMs ?? null;
+    const effectiveLatest = combined.at(-1)?.timestamp ?? tradeCoverage?.latestMs ?? null;
+    const derivedCoverage: VenueTradeCoverage | null = combined.length > 0 || tradeCoverage
+      ? {
+          provider: (tradeCoverage?.provider ?? provider) as any,
+          symbol: tradeCoverage?.symbol ?? contract.symbol,
+          supported: tradeCoverage?.supported ?? supportsHistoricalTrades(provider),
+          granularity: tradeCoverage?.granularity ?? historicalTradeGranularity(provider),
+          loading: Boolean(tradeCoverage?.loading),
+          earliestMs: effectiveEarliest,
+          latestMs: effectiveLatest,
+          fetchedRanges: tradeCoverage?.fetchedRanges ?? [],
+          tradeCount: combined.length,
+          error: tradeCoverage?.error ?? null,
+          capped: Boolean(tradeCoverage?.capped),
+        }
+      : null;
+
+    const coverage = evaluateBigOrdersCoverage({
+      provider,
+      visibleFrom: replayFromMs ?? (availableBars[0]?.t ?? null),
+      visibleTo: replayCutoffMs ?? (availableBars.length ? availableBars[availableBars.length - 1].t + intervalMs(timeframe) : null),
+      coverage: derivedCoverage,
+      matchedCount: result.clusters.length,
+      tradeCount: result.inputTradeCount,
+      resolvedThreshold: result.resolvedThreshold,
+      isReplay: effectiveReplayIndex != null,
+      isSnapshot: false,
+    });
+
+    return {
+      clusters: result.clusters,
+      resolvedThreshold: result.resolvedThreshold,
+      inputTradeCount: result.inputTradeCount,
+      coverage,
+    };
+  }, [activeBigTradesSettings, snapshot, observations, observation, contract.tickSize, contract.symbol, provider, availableBars, timeframe, effectiveReplayIndex, tradeCoverage]);
+
+  useEffect(() => {
+    onBigOrdersCoverage?.(bigOrdersEval?.coverage ?? null, bigOrdersEval?.resolvedThreshold ?? null);
+  }, [onBigOrdersCoverage, bigOrdersEval]);
+
+  useEffect(() => {
     const primitive = bigTradesPrimitiveRef.current;
     if (!primitive) return;
     primitive.setClusters(
-      activeBigTradesSettings && flowReady && effectiveReplayIndex == null && !snapshot && observations
-        ? observations.bigTrades(contract.tickSize, activeBigTradesSettings, observation).clusters
-        : [],
+      activeBigTradesSettings && bigOrdersEval ? bigOrdersEval.clusters : [],
       activeBigTradesSettings,
       timeframe,
     );
-  }, [activeBigTradesSettings, chartType, contract.tickSize, effectiveReplayIndex, snapshot, flowReady, observations, observation, observedTrades, timeframe]);
+  }, [activeBigTradesSettings, bigOrdersEval, chartType, timeframe]);
 
-  useEffect(() => { setHoveredBigTrade(null); }, [flowReady, provider, symbol, activeBigTradesSettings]);
+  useEffect(() => { setHoveredBigTrade(null); }, [provider, symbol, activeBigTradesSettings]);
 
   useEffect(() => {
     const replayCursor = effectiveReplayIndex == null ? undefined : bars[effectiveReplayIndex]?.t;
@@ -1598,23 +1800,37 @@ function applyZTerminalWatermark(
         </div>
       )}
       {hoveredBigTrade && (
-        <div className="pointer-events-none absolute left-3 top-3 z-50 min-w-56 rounded-[6px] border border-white/[0.12] bg-[#0c0e17]/95 px-3 py-2 font-mono text-[10px] shadow-xl backdrop-blur">
+        <div className="pointer-events-none absolute left-3 top-3 z-50 min-w-60 rounded-[6px] border border-[#344b5f] bg-[#10171d]/96 px-3 py-2 font-mono text-[10px] shadow-xl backdrop-blur">
           <div className="mb-1 flex items-center justify-between gap-4 text-foreground">
-            <span className="font-semibold tracking-wider">BIG ORDER {hoveredBigTrade.isBurst ? "· BURST" : ""}</span>
+            <span className="font-semibold tracking-wider text-[#f1f5f9]">
+              {hoveredBigTrade.method === "burst_clusters"
+                ? `BURST CLUSTER (${hoveredBigTrade.count} prints · ${hoveredBigTrade.windowMs}ms)`
+                : hoveredBigTrade.eventGranularity === "aggregate"
+                  ? "BATCHED PRINT (AGG)"
+                  : "LARGE TRADE"}
+            </span>
             <span className={hoveredBigTrade.side === "buy" ? "font-semibold text-emerald-400" : "font-semibold text-rose-400"}>
               {hoveredBigTrade.side.toUpperCase()} {formatCompactUsd(hoveredBigTrade.notional)}
             </span>
           </div>
           <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-muted-foreground">
-            <span>Provider</span><span className="text-right text-foreground">{hoveredBigTrade.provider}</span>
+            <span>Venue</span><span className="text-right text-foreground">{tradeVenueLabel(hoveredBigTrade.provider)}</span>
             <span>Symbol</span><span className="text-right text-foreground">{hoveredBigTrade.symbol}</span>
-            <span>Price</span><span className="text-right text-foreground">{hoveredBigTrade.price.toLocaleString()}</span>
+            <span>{hoveredBigTrade.method === "burst_clusters" ? "VWAP price" : "Price"}</span><span className="text-right text-foreground">{hoveredBigTrade.price.toLocaleString()}</span>
             <span>Quantity</span><span className="text-right text-foreground">{hoveredBigTrade.quantity.toLocaleString()} {hoveredBigTrade.quantityUnit ?? "native units"}</span>
             <span>Quote notional</span><span className="text-right text-foreground">{hoveredBigTrade.notional.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
             <span>Prints</span><span className="text-right text-foreground">{hoveredBigTrade.count}</span>
             <span>First / last</span><span className="text-right text-foreground">{new Date(hoveredBigTrade.firstTimestamp).toLocaleTimeString()} / {new Date(hoveredBigTrade.lastTimestamp).toLocaleTimeString()}</span>
             <span>Chart anchor</span><span className="text-right text-foreground">Containing {timeframe} candle</span>
-            <span>Granularity</span><span className="text-right text-foreground">{hoveredBigTrade.granularity}</span>
+            <span>Granularity</span><span className="text-right text-foreground">{hoveredBigTrade.eventGranularity === "aggregate" ? "Batched exchange aggregate (aggTrade)" : "Individual exchange print"}</span>
+            {hoveredBigTrade.method === "burst_clusters" && (
+              <>
+                <span>Method</span>
+                <span className="text-right text-[#9ac7e5]">
+                  Grouped prints ({hoveredBigTrade.windowMs}ms{hoveredBigTrade.priceGroupTicks ? `, ±${hoveredBigTrade.priceGroupTicks} ticks` : ", exact price"}) — not one order
+                </span>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1648,7 +1864,44 @@ function applyZTerminalWatermark(
       {pythonBindings.length > 0 && <div role="status" className="absolute left-2 top-2 z-20 max-w-[60%] bg-panel/95 px-2 py-1 text-[9px]">{pythonBindings.map(({ study, evaluation, valid }) => <p key={study.id}>{valid && evaluation?.dataset ? `${study.name}: saved ${evaluation.dataset.provider}/${evaluation.dataset.symbol}/${evaluation.dataset.timeframe}, revision ${evaluation.artifact.revision}, ${new Date(evaluation.dataset.from).toISOString()} → ${new Date(evaluation.dataset.to).toISOString()}. Matching captured candles only.` : `${study.name}: no matching saved evaluation. Update Helper if needed and re-run Preview for this market, parameters and data range.`}</p>)}</div>}
       {volumeProfile && <div className="absolute bottom-8 left-2 z-20 bg-panel px-2 py-1 text-[9px]">OHLCV profile estimate · all loaded {effectiveReplayIndex == null ? "candles" : "replay-prefix candles"} · 70% value area · volume {activeHistory?.volumeUnit ?? "captured dataset units"}</div>}
       {studyWarnings.length > 0 && <div role="status" className="absolute left-2 top-12 z-20 bg-panel px-2 py-1 text-[9px]">{studyWarnings.map(warning => <p key={warning}>{warning}</p>)}</div>}
-      {activeBigTradesSettings && (effectiveReplayIndex != null || snapshot) && <div role="status" className="absolute bottom-14 left-2 z-20 bg-panel px-2 py-1 text-[9px]">Big Trades unavailable: this candle dataset has no recorded trade events.</div>}
+      {activeBigTradesSettings && bigOrdersEval && (
+        <div
+          role="status"
+          data-testid="big-orders-status-pill"
+          className="absolute bottom-[76px] left-2 z-20 flex max-w-[calc(100%-16px)] flex-wrap items-center gap-2 rounded-[5px] border border-[#344b5f]/85 bg-[#10171d]/92 px-2 py-1 font-mono text-[9.5px] text-[#c4d2de] backdrop-blur-sm"
+        >
+          <span className="font-semibold text-[#f1f5f9]">
+            Big Orders ({activeBigTradesSettings.detectionMode === "burst_clusters" ? `Burst ${activeBigTradesSettings.aggregationWindowMs}ms` : "Large Trades"})
+          </span>
+          <span className="text-[#9ac7e5]">
+            {activeBigTradesSettings.autoThreshold ? `Auto → ${formatCompactUsd(bigOrdersEval.resolvedThreshold)}` : `≥ ${formatCompactUsd(activeBigTradesSettings.minimumNotional)}`}
+          </span>
+          <span className="text-muted-foreground">· {bigOrdersEval.coverage.venueLabel}</span>
+          <span className={
+            bigOrdersEval.coverage.state === "covered" ? "text-emerald-300" :
+            bigOrdersEval.coverage.state === "unavailable" ? "text-rose-300" : "text-amber-300"
+          }>
+            {bigOrdersEval.coverage.label}
+          </span>
+          {bigOrdersEval.coverage.earliestMs && bigOrdersEval.coverage.latestMs && (
+            <span className="hidden text-[#89a0b4] md:inline">
+              {new Date(bigOrdersEval.coverage.earliestMs).toISOString().slice(11, 16)}–{new Date(bigOrdersEval.coverage.latestMs).toISOString().slice(11, 16)} UTC
+            </span>
+          )}
+          {bigOrdersEval.coverage.canBackfill && bigOrdersEval.coverage.state !== "loading" && (
+            <button
+              type="button"
+              onClick={() => setBackfillNonce(n => n + 1)}
+              className="rounded border border-[#9ac7e5]/40 bg-[#538bb2]/20 px-1.5 py-0.2 text-[9px] text-[#f1f5f9] hover:bg-[#538bb2]/35"
+            >
+              Backfill visible
+            </button>
+          )}
+          {bigOrdersEval.coverage.state === "no_trade_history" && effectiveReplayIndex != null && (
+            <span className="text-amber-200">No trade archive covers this replay window</span>
+          )}
+        </div>
+      )}
       {marketContext && <MarketContextOverlay context={marketContext} tickSize={contract.tickSize} />}
       
       {replayEnabled && internalReplayIndex != null && (
@@ -1672,7 +1925,7 @@ function applyZTerminalWatermark(
               setReplayPlaying(false);
               setInternalReplayIndex(Number(e.target.value));
             }}
-            className="h-1 w-24 accent-[#a78bfa]"
+            className="h-1 w-24 accent-[#9ac7e5]"
           />
           <div className="flex items-center gap-0.5 rounded border border-white/10 p-0.5">
             {([1, 2, 5, 10] as const).map((spd) => (
@@ -1680,7 +1933,7 @@ function applyZTerminalWatermark(
                 key={spd}
                 type="button"
                 onClick={() => setReplaySpeed(spd)}
-                className={spd === replaySpeed ? "rounded bg-[#a78bfa]/25 px-1 font-mono-num text-[9px] font-bold text-[#e4dcff]" : "rounded px-1 font-mono-num text-[9px] text-muted-foreground hover:text-foreground"}
+                className={spd === replaySpeed ? "rounded bg-[#538bb2]/32 px-1 font-mono-num text-[9px] font-bold text-[#f1f5f9]" : "rounded px-1 font-mono-num text-[9px] text-muted-foreground hover:text-foreground"}
               >
                 {spd}x
               </button>
@@ -1695,7 +1948,7 @@ function applyZTerminalWatermark(
                 window.setTimeout(() => setArchiveStatus(null), 3000);
               }).catch(() => setArchiveStatus("Archive failed"));
             }}
-            className="flex items-center gap-1 rounded border border-[#a78bfa]/35 bg-[#a78bfa]/15 px-1.5 py-0.5 text-[9.5px] font-medium text-[#d8ccff] hover:bg-[#a78bfa]/25"
+            className="flex items-center gap-1 rounded border border-[#9ac7e5]/40 bg-[#538bb2]/22 px-1.5 py-0.5 text-[9.5px] font-medium text-[#e4ecf2] hover:bg-[#538bb2]/35"
             title="Save loaded bars to local SegmentStore archive"
           >
             <Archive className="h-3 w-3" />
@@ -1716,6 +1969,9 @@ function applyZTerminalWatermark(
           <div className="max-w-md space-y-3 rounded-lg border border-warn/40 bg-[#18232d] p-5 text-center shadow-2xl">
             <h3 className="text-sm font-semibold text-foreground">Chart renderer could not display loaded candles</h3>
             <p className="text-xs leading-relaxed text-muted-foreground">{renderError}</p>
+            <p className="text-[11px] leading-relaxed text-[#a6b7c7]">
+              SVG fallback displays OHLC candles, volume, crosshair readout, and archived trade fills. Interactive drawings, pan/zoom, and order-flow overlays require the Canvas renderer.
+            </p>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button type="button" onClick={resetRenderer} className="rounded-md border border-[#9ac7e5]/45 bg-[#538bb2]/22 px-3 py-1.5 text-xs font-medium text-[#f1f5f9] hover:bg-[#538bb2]/34">
                 Reset &amp; re-render chart
@@ -1740,8 +1996,8 @@ function applyZTerminalWatermark(
           </div>
         </div>
       )}
-      {!snapshot && !loading && bars.length > 0 && <div className="zt-history-load-pill absolute bottom-2 left-44 z-20 flex items-center gap-2 rounded-[5px] border border-[#344b5f]/80 bg-[#10171d]/85 px-2.5 py-1 text-[10px] text-[#a6b7c7] backdrop-blur-sm transition-colors hover:border-[#9ac7e5]/45 hover:text-[#f1f5f9]">
-        <button type="button" disabled={paging || historyEnd} onClick={() => loadOlderRef.current?.()}>{paging ? "Loading earlier history…" : "Load earlier history"}</button>
+      {!snapshot && !loading && bars.length > 0 && <div className="zt-history-load-pill absolute bottom-2 left-[276px] z-20 hidden items-center gap-2 rounded-[5px] border border-[#344b5f]/80 bg-[#10171d]/85 px-2.5 py-1 text-[10px] text-[#a6b7c7] backdrop-blur-sm transition-colors hover:border-[#9ac7e5]/45 hover:text-[#f1f5f9] sm:flex">
+        <button type="button" disabled={paging || historyEnd} onClick={() => loadOlderRef.current?.()}>{paging ? "Loading earlier candles…" : "Load earlier candles"}</button>
         {pageMessage && <span role="status">{pageMessage}</span>}
       </div>}
       {viewState === "no_data" && !err && (

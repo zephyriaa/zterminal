@@ -16,6 +16,8 @@ import { useResearch } from "@/stores/research";
 import { intervalMs } from "@/lib/local-research/dataset";
 import { isSampleResultId } from "@/lib/workspaces/sample-workspace";
 import { describeFeedState } from "@/lib/market/feed-state";
+import { tradeVenueLabel, type BigOrdersCoverageReport } from "@/lib/market/historical-trades";
+import { normalizeSymbolForProvider, type StreamProvider } from "@/lib/market/public-stream";
 import type { TradeMarker } from "./terminal-chart";
 import { formatSymbol, pricePrecision } from "@/lib/market/contracts";
 import { useMarketStream } from "@/hooks/use-market-stream";
@@ -27,7 +29,9 @@ import {
   createDefaultOverlay,
   createSmartBigTradesOverlay,
   GEX_WALLS_OVERLAY_ID,
+  HEATMAP_OVERLAY_ID,
   OPTIONS_FLOW_OVERLAY_ID,
+  sanitizeBigTradesSettings,
 } from "@/lib/chart/overlays/contracts";
 import { useChartDocuments } from "@/stores/chart-documents";
 import type { DrawingTool, MagnetMode } from "@/lib/chart/drawings/contracts";
@@ -72,9 +76,15 @@ export function ReferenceChartWorkspace() {
     to: Math.min(archivedChart.dataset.to, (selected.exitTime ?? archivedChart.dataset.to) + 10 * intervalMs(chartTimeframe)),
   } : null, [selected, archivedChart, chartTimeframe]);
   const [replay, setReplay] = useState(false);
+  const [indicatorsPopoverOpen, setIndicatorsPopoverOpen] = useState(false);
+  const [bigOrdersCoverage, setBigOrdersCoverage] = useState<BigOrdersCoverageReport | null>(null);
+  const [bigOrdersResolvedThreshold, setBigOrdersResolvedThreshold] = useState<number | null>(null);
+  const [historyMeta, setHistoryMeta] = useState<{ status: string; venueScope: string; barCount: number }>({
+    status: "SYNCING",
+    venueScope: "",
+    barCount: 0,
+  });
   const dock = useWorkspaceDock();
-  const indicatorsOpen = dock.activePanelId === "indicators";
-  const setIndicatorsOpen = (_open: boolean) => dock.openPanel("indicators");
   const setSettingsOpen = (_open: boolean) => dock.openPanel("chart-settings");
   const { layout: multiChartLayout, setLayout: setMultiChartLayout } = useMultiChart();
   const instances = useStudies(s => s.instances);
@@ -91,18 +101,45 @@ export function ReferenceChartWorkspace() {
   const [documentsHydrated, setDocumentsHydrated] = useState(false);
   const indicatorDocumentRef = useRef<string | null>(null);
   const indicatorLoadingRef = useRef(false);
-  const { lastTrade, derivatives, dataStatus, provider, effectiveProvider, gatewayProvider, transport, health, reason } = useMarketStream(symbol, { trades: 1, depth: false });
+  const { lastTrade, derivatives, dataStatus, state: streamState, tradeStatus, depthStatus, observation, provider, effectiveProvider, gatewayProvider, transport, health, reason, streamReason } = useMarketStream(symbol, { trades: 1, depth: false });
   const chartProvider = archivedChart?.dataset.provider ?? provider ?? "gateio";
   const liveContract = useMarketContract(chartSymbol, chartProvider);
   const chartContract = useMemo(() => archivedChart ? { ...liveContract, symbol: archivedChart.dataset.symbol, exchange: archivedChart.dataset.provider === "gateio" ? "GATEIO" as const : "BINANCE" as const, product: "perpetual" as const, tickSize: archivedChart.config.tickSize ?? archivedChart.instrument?.tickSize ?? Number.NaN, multiplier: archivedChart.config.multiplier, quantityStep: archivedChart.config.quantityStep } : liveContract, [archivedChart, liveContract]);
   const contract = chartContract;
   const identityReady = Boolean(archivedChart || chartContract.verified || chartProvider === "mock");
-  const instrument = useMemo<InstrumentKey>(() => ({ provider: chartProvider, exchange: chartContract.exchange, product: chartContract.product, nativeSymbol: chartContract.verified ? chartContract.symbol : chartSymbol }), [chartContract, chartProvider, chartSymbol]);
+  const instrument = useMemo<InstrumentKey>(() => {
+    if (archivedChart || chartContract.verified || chartProvider === "mock") {
+      return {
+        provider: chartProvider,
+        exchange: chartContract.exchange,
+        product: chartContract.product,
+        nativeSymbol: chartContract.verified ? chartContract.symbol : chartSymbol,
+      };
+    }
+    const canonicalExchange = chartProvider.toUpperCase() as InstrumentKey["exchange"];
+    const canonicalNative = normalizeSymbolForProvider(chartSymbol, chartProvider as StreamProvider);
+    return {
+      provider: chartProvider,
+      exchange: canonicalExchange,
+      product: "perpetual",
+      nativeSymbol: canonicalNative,
+    };
+  }, [archivedChart, chartContract, chartProvider, chartSymbol]);
   const chartDocumentId = chartDocumentKey(activeWorkspaceId, PRIMARY_CHART_ID, instrument);
+  const scopedFallbackDocument = useChartDocuments(state =>
+    state.findDocumentByScope(activeWorkspaceId, PRIMARY_CHART_ID, chartProvider, chartSymbol),
+  );
   const olderDocument = useChartDocuments(state => Object.values(state.documents).find(document => document.workspaceId === activeWorkspaceId && document.chartId === PRIMARY_CHART_ID && document.id !== chartDocumentId && document.instrument.nativeSymbol.replace(/[_-]/g, "") === chartSymbol.replace(/[_-]/g, "")));
   const storedChartDocument = useChartDocuments(state => state.documents[chartDocumentId]);
   const fallbackChartDocument = useMemo(() => createChartDocument({ workspaceId: activeWorkspaceId, instrument, timeframe: chartTimeframe as Timeframe, settings: defaultChartStyle(appearance, chartDefaults) }), [activeWorkspaceId, appearance, chartDefaults, chartTimeframe, instrument]);
-  const chartDocument = storedChartDocument ?? fallbackChartDocument;
+  const chartDocument = storedChartDocument ?? scopedFallbackDocument ?? fallbackChartDocument;
+  const documentSeed = useMemo(() => ({
+    workspaceId: activeWorkspaceId,
+    chartId: PRIMARY_CHART_ID,
+    instrument,
+    timeframe: chartTimeframe as Timeframe,
+    settings: fallbackChartDocument.settings,
+  }), [activeWorkspaceId, chartTimeframe, fallbackChartDocument.settings, instrument]);
   const chartType = chartDocument.chartType;
   const chartSettings = chartDocument.settings;
   const selectedDrawing = chartDocument.drawings.find(drawing => drawing.id === selectedDrawingId) ?? null;
@@ -132,9 +169,15 @@ export function ReferenceChartWorkspace() {
   useEffect(() => {
     if (!documentsHydrated || !identityReady) return;
     const store = useChartDocuments.getState();
+    const hadTarget = Boolean(store.documents[chartDocumentId]);
     store.ensure({ workspaceId: activeWorkspaceId, instrument, timeframe: chartTimeframe as Timeframe, settings: fallbackChartDocument.settings });
+    if (!hadTarget && scopedFallbackDocument && scopedFallbackDocument.id !== chartDocumentId && scopedFallbackDocument.overlays.length > 0) {
+      for (const overlay of scopedFallbackDocument.overlays) {
+        store.setOverlay(chartDocumentId, overlay, documentSeed);
+      }
+    }
     if (useChartDocuments.getState().documents[chartDocumentId]?.timeframe !== chartTimeframe) store.setTimeframe(chartDocumentId, chartTimeframe as Timeframe);
-  }, [activeWorkspaceId, chartDocumentId, chartTimeframe, documentsHydrated, fallbackChartDocument.settings, instrument, archivedChart, chartContract.verified, identityReady]);
+  }, [activeWorkspaceId, chartDocumentId, chartTimeframe, documentSeed, documentsHydrated, fallbackChartDocument.settings, instrument, archivedChart, chartContract.verified, identityReady, scopedFallbackDocument]);
 
   useEffect(() => {
     if (!studiesHydrated) return;
@@ -192,12 +235,14 @@ export function ReferenceChartWorkspace() {
     };
   }, []);
   const chartFeedState = describeFeedState({
-    state: health?.state,
+    state: streamState,
     dataStatus,
     hasHistoricalBars: Boolean(archivedChart || latestBar),
     isArchived: Boolean(archivedChart),
-    reason: reason ?? health?.reason,
+    reason: streamReason ?? reason ?? health?.reason,
   });
+  const heatmapEnabled = chartDocument.overlays.some(o => o.id === HEATMAP_OVERLAY_ID && o.visible);
+  const flowVenueName = tradeVenueLabel(chartProvider);
   const stepArchivedTrade = (delta: number) => {
     if (!archivedChart?.trades.length) return;
     const base = selectedIndex >= 0 ? selectedIndex : 0;
@@ -215,35 +260,58 @@ export function ReferenceChartWorkspace() {
             hideToolbarReturnLive={Boolean(archivedChart)}
             price={formatPrice(identityReady ? (archivedChart ? latestBar?.c : livePrice) : null, contract.tickSize)}
             providerLabel={archivedChart ? `${archivedChart.dataset.provider.toUpperCase()} ARCHIVE` : aggregated && chartProvider !== "mock" ? "AGGREGATED (4 VENUES)" : chartProvider.toUpperCase()}
+            flowScopeLabel={archivedChart ? undefined : `Trades: ${flowVenueName}`}
             dataStatus={archivedChart ? "ARCHIVED" : chartFeedState.code}
-            statusReason={reason ?? health?.reason ?? chartFeedState.historicalNote ?? undefined}
+            statusReason={streamReason ?? reason ?? health?.reason ?? chartFeedState.historicalNote ?? undefined}
             chartType={chartType}
-            indicatorsOpen={indicatorsOpen}
+            indicatorsOpen={indicatorsPopoverOpen}
             layout={multiChartLayout}
             replay={replay}
             onReplay={() => setReplay(value => !value)}
             onRefresh={() => window.dispatchEvent(new Event("zterminal:refresh-chart"))}
             onTimeframe={next => { setTimeframe(next); useChartDocuments.getState().setTimeframe(chartDocumentId, next); }}
             onChartType={next => useChartDocuments.getState().setChartType(chartDocumentId, next)}
-            onIndicators={() => setIndicatorsOpen(true)}
+            onIndicators={open => { if (open !== undefined) setIndicatorsPopoverOpen(open); else setIndicatorsPopoverOpen(v => !v); }}
             onSettings={() => setSettingsOpen(true)}
             overlays={chartDocument.overlays}
             onToggleOverlay={id => {
               const store = useChartDocuments.getState();
-              const existing = store.documents[chartDocumentId]?.overlays.find(o => o.id === id);
+              const existing = (store.documents[chartDocumentId] ?? scopedFallbackDocument)?.overlays.find(o => o.id === id);
               if (existing?.visible) {
                 store.removeOverlay(chartDocumentId, id);
               } else {
                 const created = createDefaultOverlay(id);
-                if (created) store.setOverlay(chartDocumentId, created);
+                if (created) store.setOverlay(chartDocumentId, created, documentSeed);
               }
             }}
-            onSetBigTradesPreset={(minNotional, autoThreshold) => {
-              useChartDocuments.getState().setOverlay(chartDocumentId, createSmartBigTradesOverlay(minNotional, autoThreshold));
+            onSetOverlay={overlay => {
+              useChartDocuments.getState().setOverlay(chartDocumentId, overlay, documentSeed);
             }}
+            onRemoveOverlay={id => {
+              useChartDocuments.getState().removeOverlay(chartDocumentId, id);
+            }}
+            onSetBigTradesPreset={(minNotional, autoThreshold) => {
+              const store = useChartDocuments.getState();
+              const existing = (store.documents[chartDocumentId] ?? scopedFallbackDocument)?.overlays.find(o => o.id === "order-flow.big-trades");
+              const created = createSmartBigTradesOverlay(minNotional, autoThreshold);
+              if (existing && existing.type === "big-trades") {
+                const prevSettings = sanitizeBigTradesSettings(existing.settings);
+                const nextSettings = sanitizeBigTradesSettings(created.settings);
+                created.settings = sanitizeBigTradesSettings({
+                  ...nextSettings,
+                  detectionMode: prevSettings.detectionMode,
+                  priceGroupTicks: prevSettings.priceGroupTicks,
+                  aggregationWindowMs: prevSettings.aggregationWindowMs,
+                });
+              }
+              store.setOverlay(chartDocumentId, created, documentSeed);
+            }}
+            bigOrdersCoverage={bigOrdersCoverage}
+            bigOrdersResolvedThreshold={bigOrdersResolvedThreshold}
+            onBackfillBigOrders={() => window.dispatchEvent(new Event("zterminal:backfill-big-orders"))}
             onToggleOptionsSuite={() => {
               const store = useChartDocuments.getState();
-              const current = store.documents[chartDocumentId]?.overlays ?? [];
+              const current = (store.documents[chartDocumentId] ?? scopedFallbackDocument)?.overlays ?? [];
               const anyOn = current.some(o => (o.id === GEX_WALLS_OVERLAY_ID || o.id === OPTIONS_FLOW_OVERLAY_ID) && o.visible);
               if (anyOn) {
                 store.removeOverlay(chartDocumentId, GEX_WALLS_OVERLAY_ID);
@@ -251,8 +319,8 @@ export function ReferenceChartWorkspace() {
               } else {
                 const walls = createDefaultOverlay(GEX_WALLS_OVERLAY_ID);
                 const flow = createDefaultOverlay(OPTIONS_FLOW_OVERLAY_ID);
-                if (walls) store.setOverlay(chartDocumentId, walls);
-                if (flow) store.setOverlay(chartDocumentId, flow);
+                if (walls) store.setOverlay(chartDocumentId, walls, documentSeed);
+                if (flow) store.setOverlay(chartDocumentId, flow, documentSeed);
                 dock.openPanel("gex");
               }
             }}
@@ -344,8 +412,32 @@ export function ReferenceChartWorkspace() {
             archivedBars={archivedChart?.dataset.bars}
             archivedContract={archivedChart ? chartContract : undefined}
             overlays={chartDocument.overlays}
+            onBigOrdersCoverage={(cov, resolved) => {
+              setBigOrdersCoverage(cov);
+              setBigOrdersResolvedThreshold(resolved);
+            }}
+            onHistoryMeta={setHistoryMeta}
           />
-          {!archivedChart && <FeedInspector transport={transport} provider={provider} effectiveProvider={effectiveProvider} gatewayProvider={gatewayProvider} dataStatus={dataStatus} health={health} reason={reason} hasHistoricalBars={Boolean(latestBar)} />}
+          {!archivedChart && (
+            <FeedInspector
+              transport={transport}
+              provider={provider}
+              effectiveProvider={effectiveProvider}
+              gatewayProvider={gatewayProvider}
+              streamState={streamState}
+              dataStatus={dataStatus}
+              tradeStatus={tradeStatus}
+              depthStatus={depthStatus}
+              depthEnabled={heatmapEnabled}
+              candlesStatus={historyMeta.status}
+              candlesVenueScope={historyMeta.venueScope || (aggregated ? "4-venue candles" : `${flowVenueName} candles`)}
+              barCount={historyMeta.barCount}
+              tradeCount={observation?.trades.length ?? 0}
+              health={health}
+              reason={streamReason ?? reason}
+              hasHistoricalBars={Boolean(latestBar || historyMeta.barCount > 0)}
+            />
+          )}
         </div>
   );
 }

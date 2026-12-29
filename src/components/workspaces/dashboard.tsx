@@ -148,7 +148,7 @@ export function WorkspaceDashboard() {
         <div>
           <span className={styles.sampleBadge}>SAMPLE DATA · OFFLINE READY</span>
           <h2>Explore a complete research workflow in seconds</h2>
-          <p>Opens an archived 128-hour synthetic BTC/USDT chart, readable Python EMA crossover strategy, and completed report — no sign-in, exchange feed, or Python setup required.</p>
+          <p>Opens an archived 128-hour synthetic BTC/USDT chart, readable Python SMA crossover strategy, and completed report — no sign-in, exchange feed, or Python setup required.</p>
         </div>
         <button type="button" className={styles.primary} disabled={busy} onClick={() => void openSampleWorkspace()}>
           <FlaskConical size={16} />

@@ -8,6 +8,8 @@ import { EXAMPLES } from "@/lib/local-research/examples";
 import { ResearchSettings } from "./research-settings";
 import { getDraftStorageStatus } from "@/lib/local-research/drafts";
 import { IS_DESKTOP_EXPORT, isTauriRuntime, saveExportFile } from "@/lib/desktop/runtime";
+import { getSampleResearchResult, SAMPLE_SCRIPT_ID } from "@/lib/workspaces/sample-workspace";
+import { intervalMs } from "@/lib/local-research/dataset";
 type LinuxHelperRelease = { available: boolean; version?: string; format?: string; sha256?: string; bytes?: number };
 type HelperRelease = { available: boolean; version?: string; reason?: string; format?: "portable-zip" | "installer"; sha256?: string; bytes?: number; failed?: boolean; linux?: LinuxHelperRelease };
 
@@ -148,7 +150,47 @@ export function ResearchWorkbench() {
     </form>}
     <div className="zt-research-body"><div className="zt-research-main">
     <HelperConnectionPanel pairCode={pairCode} setPairCode={setPairCode} />
-    <div className="zt-research-runbar"><button className="zt-backtest-button" aria-describedby={state.connection !== "connected" ? "helper-backtest-unavailable" : undefined} disabled={state.connection !== "connected" && !busy} onClick={() => { if (busy) { void state.cancel(); return; } try { const parsed = JSON.parse(paramsText); if (!parsed || Array.isArray(parsed) || typeof parsed !== "object" || Object.values(parsed).some(value => !["string", "number", "boolean"].includes(typeof value) || typeof value === "number" && !Number.isFinite(value))) throw new Error("Parameters must be a flat object of finite numbers, strings, or booleans."); useResearch.setState({ params: parsed }); setParamsError(""); void state.run(); } catch (error) { setParamsError((error as Error).message); } }}>{busy ? <Square size={12} /> : <Play size={12} />}{busy ? "Cancel" : script.kind === "indicator" ? "Preview + add" : "Run Backtest"}</button><span>{state.config.symbol} / {state.config.timeframe}</span><span>{script.kind === "indicator" ? "Immutable dataset evaluation" : `${state.config.initialCapital.toLocaleString()} quote`}</span>{state.connection !== "connected" && <span id="helper-backtest-unavailable" className="zt-backtest-unavailable">{desktopApp ? "Start the local Python engine to run a backtest." : "Connect ZTerminal Helper to run a local backtest."}</span>}</div>
+    <div className="zt-research-runbar">
+      <button className="zt-backtest-button" aria-describedby={state.connection !== "connected" ? "helper-backtest-unavailable" : undefined} disabled={state.connection !== "connected" && !busy} onClick={() => { if (busy) { void state.cancel(); return; } try { const parsed = JSON.parse(paramsText); if (!parsed || Array.isArray(parsed) || typeof parsed !== "object" || Object.values(parsed).some(value => !["string", "number", "boolean"].includes(typeof value) || typeof value === "number" && !Number.isFinite(value))) throw new Error("Parameters must be a flat object of finite numbers, strings, or booleans."); useResearch.setState({ params: parsed }); setParamsError(""); void state.run(); } catch (error) { setParamsError((error as Error).message); } }}>{busy ? <Square size={12} /> : <Play size={12} />}{busy ? "Cancel" : script.kind === "indicator" ? "Preview + add" : "Run Backtest"}</button>
+      {script.id === SAMPLE_SCRIPT_ID && !busy && (
+        <>
+          <button
+            type="button"
+            className="rounded border border-[#9ac7e5]/45 bg-[#538bb2]/20 px-2 py-1 text-[11px] font-medium text-[#f1f5f9] hover:bg-[#538bb2]/34 disabled:opacity-50"
+            disabled={state.connection !== "connected"}
+            data-testid="sample-rerun-frozen-btn"
+            onClick={() => {
+              const sample = getSampleResearchResult();
+              state.configure(sample.config);
+              setParamsText(JSON.stringify(sample.params));
+              useResearch.setState({ params: sample.params });
+              setParamsError("");
+              void state.run({ frozenDataset: sample.dataset, frozenInstrument: sample.instrument });
+            }}
+            title="Re-execute on the bundled immutable 128-bar synthetic sample dataset (bypasses exchange retention limits)"
+          >
+            Rerun frozen synthetic (128h)
+          </button>
+          <button
+            type="button"
+            className="rounded border border-[#344b5f] bg-[#18232d] px-2 py-1 text-[11px] font-medium text-[#c4d2de] hover:border-[#9ac7e5]/45 hover:text-[#f1f5f9] disabled:opacity-50"
+            disabled={state.connection !== "connected"}
+            data-testid="sample-run-recent-30d-btn"
+            onClick={() => {
+              const step = intervalMs(state.config.timeframe);
+              const to = Math.floor(Date.now() / step) * step;
+              state.configure({ from: to - 30 * 86_400_000, to });
+              setParamsError("");
+              void state.run();
+            }}
+            title="Switch dates to the last 30 days (within exchange retention) and run against live exchange history"
+          >
+            Run on recent 30d history
+          </button>
+        </>
+      )}
+      <span>{state.config.symbol} / {state.config.timeframe}</span><span>{script.kind === "indicator" ? "Immutable dataset evaluation" : `${state.config.initialCapital.toLocaleString()} quote`}</span>{state.connection !== "connected" && <span id="helper-backtest-unavailable" className="zt-backtest-unavailable">{desktopApp ? "Inspect archived reports anytime; start the local Python engine to rerun." : "Inspect archived reports anytime; connect ZTerminal Helper to rerun."}</span>}
+    </div>
     <div className="zt-research-editor-tools"><label>Import .py<input type="file" accept=".py,text/x-python" onChange={async event => { const file = event.target.files?.[0]; if (!file) return; try { if (!file.name.toLowerCase().endsWith(".py") || file.size > 256_000) throw new Error("Choose a UTF-8 .py file up to 256 KB."); const source = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); state.createScript(file.name.replace(/\.py$/i, ""), source); } catch (error) { useResearch.setState({ error: (error as Error).message }); } event.target.value = ""; }} /></label><select aria-label="Open educational example" value="" onChange={e => { const example = EXAMPLES.find(p => p.id === e.target.value); if (example) state.createScript(example.name, example.source); }}><option value="">Educational examples…</option>{EXAMPLES.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><label><input type="checkbox" checked={state.minimap} onChange={e => useResearch.setState({ minimap: e.target.checked })} />Minimap</label><span>Ctrl/⌘ ↵</span></div>
     <div className="zt-research-editor"><ResearchEditor /></div>
     <div className="zt-research-status" aria-live="polite">{busy ? state.job!.stage.replaceAll("_", " ") : state.job?.stage === "complete" ? "Result archived locally" : "Python / ZTerminal SDK v1"}{storageStatus !== "ready" && <p role="alert">{storageStatus === "conflict" ? "Another window changed the saved drafts. Local autosave is paused to preserve both versions." : "Local draft recovery failed. Autosave is paused; existing storage has not been replaced."} Export these drafts before closing or reloading. <button onClick={exportDrafts}>Export all drafts + configuration</button></p>}<p>{desktopApp ? "Drafts, cached datasets, and run archives stay on this machine. Backtests and analyses execute locally on your CPU with zero server compute." : "Drafts stay in this browser. Helper saves and run archives stay on this computer. Offline runs require the Helper, an exact cached dataset, and instrument units already verified in this session; downloads and fresh unit verification need a connection."}</p>{state.error && <p role="alert">{state.error}</p>}{state.diagnostic?.line && <button onClick={() => document.querySelector<HTMLElement>(".monaco-editor [role=textbox], textarea[aria-label=\"Python strategy editor (plain text)\"]")?.focus()}>Inspect line {state.diagnostic.line}</button>}</div>

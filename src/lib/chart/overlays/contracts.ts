@@ -24,6 +24,8 @@ export type ChartOverlayKind =
   | "gex-walls"
   | "options-flow";
 
+export type BigTradesDetectionMode = "large_trades" | "burst_clusters";
+
 export type BigTradesOverlaySettings = {
   minimumNotional: number;
   minimumQuantity: number;
@@ -36,6 +38,8 @@ export type BigTradesOverlaySettings = {
   sellColor: string;
   autoThreshold?: boolean;
   showLabels?: boolean;
+  detectionMode?: BigTradesDetectionMode;
+  priceGroupTicks?: number;
 };
 
 export type FootprintOverlaySettings = {
@@ -144,6 +148,8 @@ export const DEFAULT_BIG_TRADES_SETTINGS: BigTradesOverlaySettings = {
   sellColor: "#fb7185",
   autoThreshold: false,
   showLabels: true,
+  detectionMode: "large_trades",
+  priceGroupTicks: 0,
 };
 
 export const DEFAULT_FOOTPRINT_SETTINGS: FootprintOverlaySettings = { tickGrouping: 1, imbalanceRatio: 3, showDeltaStrip: true };
@@ -229,6 +235,8 @@ export function sanitizeBigTradesSettings(value: unknown): BigTradesOverlaySetti
     sellColor: color(input.sellColor, DEFAULT_BIG_TRADES_SETTINGS.sellColor),
     ...(input.autoThreshold !== undefined ? { autoThreshold: Boolean(input.autoThreshold) } : {}),
     ...(input.showLabels !== undefined ? { showLabels: Boolean(input.showLabels) } : {}),
+    detectionMode: input.detectionMode === "burst_clusters" ? "burst_clusters" : "large_trades",
+    priceGroupTicks: Math.round(finite(input.priceGroupTicks, DEFAULT_BIG_TRADES_SETTINGS.priceGroupTicks ?? 0, 0, 1000)),
   };
 }
 

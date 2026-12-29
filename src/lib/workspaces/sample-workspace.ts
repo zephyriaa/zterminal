@@ -10,10 +10,10 @@ import {
   workspaceSnapshotSchema,
   type WorkspaceRecord,
 } from "./model";
-import { createWorkspace, getWorkspace } from "./storage";
+import { createWorkspace, getWorkspace, updateWorkspace } from "./storage";
 
 export const SAMPLE_WORKSPACE_ID = "00000000-0000-4000-8000-000000000001";
-export const SAMPLE_WORKSPACE_NAME = "Sample: BTC/USDT EMA Crossover";
+export const SAMPLE_WORKSPACE_NAME = "Sample: BTC/USDT SMA Crossover";
 export const SAMPLE_RESULT_ID = rawExample.id;
 export const SAMPLE_SCRIPT_ID = "sample-ema-crossover";
 
@@ -93,7 +93,7 @@ let cachedSampleResult: ResearchResult | null = null;
 export function getSampleResearchResult(): ResearchResult {
   if (cachedSampleResult) return cachedSampleResult;
   const parsed = structuredClone(rawExample) as unknown as ResearchResult;
-  parsed.name = "Sample · EMA Crossover (128h synthetic)";
+  parsed.name = "Sample · SMA Crossover (128h synthetic)";
   if (parsed.trades.filter(t => t.status === "closed").length >= 2) {
     parsed.monteCarlo = buildSampleMonteCarlo(parsed, 42, 500);
   }
@@ -141,9 +141,9 @@ export function getSampleStrategyScript(): ScriptRecord {
   const sample = getSampleResearchResult();
   return {
     id: SAMPLE_SCRIPT_ID,
-    name: "Sample · EMA crossover (5/15)",
+    name: "Sample · SMA crossover (5/15)",
     kind: "strategy",
-    description: "Readable example strategy matching the bundled 128-hour sample report.",
+    description: "Readable 5/15 rolling arithmetic mean (SMA) crossover matching the bundled 128-hour sample report.",
     source: sample.source,
     savedSource: sample.source,
     localSavedSource: sample.source,
@@ -232,7 +232,17 @@ export function createSampleWorkspaceRecord(): WorkspaceRecord {
 /** Idempotently creates the offline sample workspace without overwriting user edits. */
 export async function ensureSampleWorkspace(): Promise<WorkspaceRecord> {
   const existing = await getWorkspace(SAMPLE_WORKSPACE_ID);
-  if (existing) return existing;
+  if (existing) {
+    if (existing.snapshot.name === "Sample: BTC/USDT EMA Crossover") {
+      const updated = await updateWorkspace(SAMPLE_WORKSPACE_ID, current => {
+        if (!current) return null;
+        if (current.snapshot.name !== "Sample: BTC/USDT EMA Crossover") return current;
+        return { ...current, snapshot: { ...current.snapshot, name: SAMPLE_WORKSPACE_NAME } };
+      });
+      return updated ?? existing;
+    }
+    return existing;
+  }
   const created = createSampleWorkspaceRecord();
   await createWorkspace(created.snapshot, created.importedDrafts);
   return (await getWorkspace(SAMPLE_WORKSPACE_ID)) ?? created;

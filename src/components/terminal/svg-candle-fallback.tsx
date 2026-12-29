@@ -79,12 +79,15 @@ export function SvgCandleFallback({
 
   return (
     <div className="relative flex h-full w-full flex-col" style={{ background: bgColor }} data-testid="svg-candle-fallback">
-      <div className="z-20 flex items-center justify-between gap-3 border-b border-[#344b5f]/75 bg-[#18232d]/95 px-3 py-1.5 text-[11px] text-[#c4d2de]">
-        <span>SVG fallback renderer active ({visible.length.toLocaleString()} candles visible)</span>
+      <div className="z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[#344b5f]/75 bg-[#18232d]/95 px-3 py-1.5 text-[11px] text-[#c4d2de]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="font-semibold text-[#f1f5f9]">SVG fallback active ({visible.length.toLocaleString()} candles)</span>
+          <span className="text-[10px] text-[#a6b7c7]">Available: candles, volume, crosshair, trade fills · Canvas required for: drawings, pan/zoom, Big Orders &amp; order-flow primitives</span>
+        </div>
         <button
           type="button"
           onClick={onRetryCanvas}
-          className="rounded border border-[#9ac7e5]/45 bg-[#538bb2]/22 px-2 py-0.5 text-[10px] font-medium text-[#f1f5f9] hover:bg-[#538bb2]/34"
+          className="flex-shrink-0 rounded border border-[#9ac7e5]/45 bg-[#538bb2]/22 px-2 py-0.5 text-[10px] font-medium text-[#f1f5f9] hover:bg-[#538bb2]/34"
         >
           Retry Canvas renderer
         </button>

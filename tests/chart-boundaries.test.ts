@@ -69,26 +69,73 @@ test("empty-history cleanup preserves an already empty warning state without ano
   assert.equal(next, previous);
 });
 
-test("candle replay does not calculate live Big Trades or display live mark price", () => {
-  let subscribed = false, marked = false;
-  vm.runInNewContext(callback("observations.bigTrades", true), {
-    setHoveredBigTrade() {}, activeBigTradesSettings: {}, effectiveReplayIndex: 2, snapshot: undefined, flowReady: true, timeframe: "5m",
-    bigTradesPrimitiveRef: { current: { setClusters: (clusters: unknown[]) => assert.equal(clusters.length, 0) } }, observations: { bigTrades: () => { subscribed = true; return { clusters: [] }; } }, contract: { tickSize: .1 },
+test("candle replay uses bounded trade archive cutoff and does not display live mark price", () => {
+  let marked = false;
+  let capturedCutoff: number | undefined;
+  const mockClusters = [{ id: "archived-1" }];
+  vm.runInNewContext(callback("primitive.setClusters", true), {
+    activeBigTradesSettings: { minimumNotional: 25_000 },
+    bigOrdersEval: { clusters: mockClusters },
+    timeframe: "5m",
+    bigTradesPrimitiveRef: { current: { setClusters: (clusters: unknown[]) => assert.equal(clusters.length, 1) } },
   })();
+  vm.runInNewContext(callback("bigOrdersEval", false), {
+    activeBigTradesSettings: { minimumNotional: 25_000 },
+    snapshot: undefined,
+    observations: {
+      bigTradesArchive: (_tick: number, _settings: unknown, opts: { cutoffMs?: number }) => {
+        capturedCutoff = opts.cutoffMs;
+        return { clusters: mockClusters, resolvedThreshold: 25_000, inputTradeCount: 1 };
+      },
+      getCombinedTrades: () => [],
+    },
+    observation: undefined,
+    contract: { tickSize: 0.1, symbol: "BTC_USDT" },
+    provider: "gateio",
+    availableBars: [{ t: 1_000_000 }],
+    timeframe: "5m",
+    effectiveReplayIndex: 0,
+    tradeCoverage: null,
+    evaluateBigOrdersCoverage: () => ({ state: "covered" }),
+    intervalMs: () => 300_000,
+    useMemo: (fn: () => unknown) => fn(),
+  });
   vm.runInNewContext(callback("title: \"MARK\"", true), {
     seriesRef: { current: { createPriceLine: () => { marked = true; } } }, markPriceLineRef: { current: null }, effectiveReplayIndex: 2, snapshot: undefined, markPrice: 999,
     themeColors: () => ({}), LineStyle: { Dashed: 2 },
   })();
-  assert.equal(subscribed, false); assert.equal(marked, false);
+  assert.equal(capturedCutoff, 1_300_000);
+  assert.equal(marked, false);
 });
 
-test("unavailable feed quality stops Big Trades and clears its previous renderer frame", () => {
-  let subscribed = false, cleared = false;
-  vm.runInNewContext(callback("observations.bigTrades", true), {
-    setHoveredBigTrade() {}, activeBigTradesSettings: {}, effectiveReplayIndex: null, snapshot: undefined, flowReady: false, timeframe: "5m",
-    bigTradesPrimitiveRef: { current: { setClusters: (clusters: unknown[]) => { cleared = clusters.length === 0; } } }, observations: { bigTrades: () => { subscribed = true; return { clusters: [] }; } }, contract: { tickSize: .1 },
+test("archived OHLCV snapshots clear Big Trades and do not query trade archive", () => {
+  let queriedArchive = false, cleared = false;
+  vm.runInNewContext(callback("bigOrdersEval", false), {
+    activeBigTradesSettings: { minimumNotional: 25_000 },
+    snapshot: [{ t: 1_000_000 }],
+    observations: {
+      bigTradesArchive: () => { queriedArchive = true; return { clusters: [{ id: "x" }], resolvedThreshold: 25_000, inputTradeCount: 1 }; },
+      getCombinedTrades: () => [],
+    },
+    observation: undefined,
+    contract: { tickSize: 0.1, symbol: "BTC_USDT" },
+    provider: "gateio",
+    availableBars: [{ t: 1_000_000 }],
+    timeframe: "5m",
+    effectiveReplayIndex: null,
+    tradeCoverage: null,
+    evaluateBigOrdersCoverage: () => ({ state: "no_trade_history" }),
+    intervalMs: () => 300_000,
+    useMemo: (fn: () => unknown) => fn(),
+  });
+  vm.runInNewContext(callback("primitive.setClusters", true), {
+    activeBigTradesSettings: { minimumNotional: 25_000 },
+    bigOrdersEval: { clusters: [] },
+    timeframe: "5m",
+    bigTradesPrimitiveRef: { current: { setClusters: (clusters: unknown[]) => { cleared = clusters.length === 0; } } },
   })();
-  assert.equal(subscribed, false); assert.equal(cleared, true);
+  assert.equal(queriedArchive, false);
+  assert.equal(cleared, true);
 });
 
 test("replay trade markers stop at the visible candle and empty identity clears them", () => {

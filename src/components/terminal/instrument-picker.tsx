@@ -197,7 +197,7 @@ export function InstrumentPicker({ compact = false }: { compact?: boolean }) {
         <Search className="h-3.5 w-3.5" />
         <span className="font-mono-num font-semibold">{triggerText}</span>
         {aggregated && (
-          <span className="ml-1 inline-flex items-center px-1.5 py-0.2 rounded text-[8px] font-mono uppercase bg-[#8e72e8]/20 text-[#c8b7ff] border border-[#8e72e8]/30">
+          <span className="ml-1 inline-flex items-center px-1.5 py-0.2 rounded text-[8px] font-mono uppercase bg-[#538bb2]/22 text-[#9ac7e5] border border-[#538bb2]/40">
             4 Venues
           </span>
         )}
@@ -258,7 +258,7 @@ export function InstrumentPicker({ compact = false }: { compact?: boolean }) {
                         className={cn(
                           "inline-flex items-center gap-1 px-2 py-0.5 rounded text-[9.5px] font-mono border transition-colors",
                           currentRoot === root
-                            ? "bg-[#8e72e8]/25 border-[#8e72e8] text-[#d8cdff]"
+                            ? "bg-[#538bb2]/28 border-[#9ac7e5] text-[#f1f5f9]"
                             : "bg-[#161b22] hover:bg-[#21262d] text-[#c9d1d9] border-[#30363d]"
                         )}
                       >
@@ -291,7 +291,7 @@ export function InstrumentPicker({ compact = false }: { compact?: boolean }) {
                           key={group.root}
                           className={cn(
                             "flex items-center justify-between p-2 rounded border border-transparent transition-colors cursor-pointer group",
-                            (isHighlighted || isSelected) ? "bg-[#8e72e8]/12 border-[#8e72e8]/30" : "hover:bg-white/[0.03]"
+                            (isHighlighted || isSelected) ? "bg-[#538bb2]/14 border-[#538bb2]/35" : "hover:bg-white/[0.03]"
                           )}
                           onClick={() => chooseAggregated(group)}
                         >
@@ -330,13 +330,13 @@ export function InstrumentPicker({ compact = false }: { compact?: boolean }) {
                               className={cn(
                                 "px-1.5 py-0.5 text-[8.5px] rounded font-mono border transition-colors flex items-center gap-0.5",
                                 isSelected && aggregated
-                                  ? "bg-[#8e72e8]/30 border-[#8e72e8] text-[#d8cdff] font-semibold"
-                                  : "border-[#30363d] bg-[#161b22] text-[#8b949e] hover:border-[#8e72e8]/60 hover:text-[#e1e8f7]"
+                                  ? "bg-[#538bb2]/30 border-[#9ac7e5] text-[#f1f5f9] font-semibold"
+                                  : "border-[#30363d] bg-[#161b22] text-[#8b949e] hover:border-[#9ac7e5]/60 hover:text-[#f1f5f9]"
                               )}
                               onClick={() => chooseAggregated(group)}
                               title="Volume-weighted OHLC across 4 venues with 2% outlier rejection"
                             >
-                              <Sparkles className="h-2 w-2 text-[#a78bfa]" />
+                              <Sparkles className="h-2 w-2 text-[#9ac7e5]" />
                               <span>Aggregated</span>
                             </button>
 
@@ -433,7 +433,7 @@ function AssetClassInfoPanel({ tab }: { tab: "futures" | "stocks" | "indices" })
 
   return (
     <div className="p-6 space-y-4">
-      <div className="p-4 rounded-lg border border-[#8e72e8]/20 bg-[#8e72e8]/05 space-y-2">
+      <div className="p-4 rounded-lg border border-[#538bb2]/28 bg-[#538bb2]/08 space-y-2">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-[#e1e8f7]">{content.title}</h3>
           <span className="px-2 py-0.5 rounded text-[8.5px] font-mono uppercase bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/30">

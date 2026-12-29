@@ -26,6 +26,7 @@ import { DrawingInspector } from "./drawing-inspector";
 import { DrawingObjects } from "./drawing-objects";
 import { SecondaryDrawingChart } from "./secondary-drawing-chart";
 import type { Bar, ContractMetadata, Timeframe } from "@/lib/market/types";
+import type { BigOrdersCoverageReport } from "@/lib/market/historical-trades";
 import type { ChartType, DrawingAnchor, DrawingObject, DrawingType } from "@/lib/chart/contracts";
 import type { ChartOverlayInstance } from "@/lib/chart/overlays/contracts";
 import type { DrawingTool, MagnetMode } from "@/lib/chart/drawings/contracts";
@@ -102,6 +103,8 @@ interface MultiChartGridProps {
   archivedBars?: Bar[];
   archivedContract?: ContractMetadata;
   overlays?: ChartOverlayInstance[];
+  onBigOrdersCoverage?: (coverage: BigOrdersCoverageReport | null, resolvedThreshold: number | null) => void;
+  onHistoryMeta?: (meta: { status: string; venueScope: string; barCount: number }) => void;
 }
 
 const LINK_GROUP_COLORS: Record<ChartLinkGroup, string> = {
@@ -233,6 +236,8 @@ export function MultiChartGrid(props: MultiChartGridProps) {
           onDeleteDrawing={props.onDeleteDrawing}
           onDuplicateDrawing={props.onDuplicateDrawing}
           overlays={props.overlays}
+          onBigOrdersCoverage={props.onBigOrdersCoverage}
+          onHistoryMeta={props.onHistoryMeta}
         />
         {objectsOpen && <DrawingObjects symbol={props.primarySymbol} drawings={props.drawings} onSelect={props.onSelectDrawing} onUpdate={(id, patch) => props.onUpdateDrawing?.(id, patch)} onDuplicate={props.onDuplicateDrawing} onDelete={props.onDeleteDrawing} onClearUnlocked={props.onClearDrawings} onClose={() => setObjectsOpen(false)} />}
         {selectedDrawing && (
@@ -398,6 +403,8 @@ export function MultiChartGrid(props: MultiChartGridProps) {
                 onDeleteDrawing={props.onDeleteDrawing}
                 onDuplicateDrawing={props.onDuplicateDrawing}
                 overlays={props.overlays}
+                onBigOrdersCoverage={props.onBigOrdersCoverage}
+                onHistoryMeta={props.onHistoryMeta}
               />
               {objectsOpen && <DrawingObjects symbol={props.primarySymbol} drawings={props.drawings} onSelect={props.onSelectDrawing} onUpdate={(id, patch) => props.onUpdateDrawing?.(id, patch)} onDuplicate={props.onDuplicateDrawing} onDelete={props.onDeleteDrawing} onClearUnlocked={props.onClearDrawings} onClose={() => setObjectsOpen(false)} />}
               {selectedDrawing && <DrawingInspector key={selectedDrawing.id} drawing={selectedDrawing} onChange={patch => props.onUpdateDrawing?.(selectedDrawing.id, patch)} onDuplicate={() => props.onDuplicateDrawing?.(selectedDrawing.id)} onDelete={() => props.onDeleteDrawing?.(selectedDrawing.id)} onClose={() => props.onSelectDrawing(null)} />}

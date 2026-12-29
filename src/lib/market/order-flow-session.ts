@@ -1,6 +1,7 @@
 import { appendObservedDepth, buildOrderFlowContext, sanitizeOrderFlowSettings, type OrderFlowContextSettings } from "./order-flow-context";
 import { validateObservedTrades } from "./order-flow";
-import { aggregateBigTrades, type BigTradesSnapshot } from "../chart/overlays/big-trades";
+import { mergeNormalizedTrades } from "./historical-trades";
+import { detectBigTrades, type BigTradesSnapshot } from "../chart/overlays/big-trades";
 import type { BigTradesOverlaySettings } from "../chart/overlays/contracts";
 import type { DepthEvent, Environment, FeedHealth, ProviderId, TradeEvent } from "./types";
 
@@ -17,6 +18,8 @@ export class OrderFlowSession {
   private ring: TradeEvent[] = [];
   private bySequence = new Map<number, TradeEvent>();
   private byEventId = new Map<string, TradeEvent>();
+  private historicalTrades: TradeEvent[] = [];
+  private combinedCache: { revision: number; trades: readonly TradeEvent[] } | null = null;
   private head = 0;
   private count = 0;
   private revision = 0;
@@ -108,9 +111,44 @@ export class OrderFlowSession {
     this.invalidate();
   }
 
+  /** Stores verified historical trade backfill separately from live ring clearing so archive & replay survive transient WS drops. */
+  ingestHistoricalTrades(trades: readonly TradeEvent[]) {
+    const valid = trades.filter(t => t.provider === this.provider && t.symbol === this.symbol && t.environment === this.environment);
+    if (!valid.length) return;
+    this.historicalTrades = mergeNormalizedTrades(this.historicalTrades, valid, 25_000).map(t => {
+      const frozen = { ...t, conditions: t.conditions ? Object.freeze([...t.conditions]) as string[] : undefined };
+      return Object.freeze(frozen);
+    });
+    this.combinedCache = null;
+    this.invalidate();
+  }
+
+  getHistoricalTrades(): readonly TradeEvent[] {
+    return this.historicalTrades;
+  }
+
+  clearHistoricalTrades() {
+    if (!this.historicalTrades.length) return;
+    this.historicalTrades = [];
+    this.combinedCache = null;
+    this.invalidate();
+  }
+
+  /** Merged, deduplicated historical + live observed trades sorted deterministically by time/sequence/eventId. */
+  getCombinedTrades(observation = this.getSnapshot()): readonly TradeEvent[] {
+    if (this.combinedCache && this.combinedCache.revision === observation.revision) {
+      return this.combinedCache.trades;
+    }
+    const merged = this.historicalTrades.length
+      ? Object.freeze(mergeNormalizedTrades(this.historicalTrades, observation.trades, 25_000))
+      : observation.trades;
+    this.combinedCache = { revision: observation.revision, trades: merged };
+    return merged;
+  }
+
   clearTrades() {
     if (!this.count) return;
-    this.ring = []; this.bySequence.clear(); this.byEventId.clear(); this.head = 0; this.count = 0; this.tradesDirty = true; this.invalidate();
+    this.ring = []; this.bySequence.clear(); this.byEventId.clear(); this.head = 0; this.count = 0; this.tradesDirty = true; this.combinedCache = null; this.invalidate();
   }
 
   clearDepth() {
@@ -118,12 +156,12 @@ export class OrderFlowSession {
     this.depth = null; this.frames = Object.freeze([]); this.invalidate();
   }
 
-  reset() { this.clearTrades(); this.clearDepth(); this.lastSequence = -1; this.health = null; this.now = 0; this.invalidate(); }
+  reset() { this.clearTrades(); this.clearDepth(); this.lastSequence = -1; this.health = null; this.now = 0; this.combinedCache = null; this.invalidate(); }
 
-  dispose() { this.reset(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.listeners.clear(); }
+  dispose() { this.clearHistoricalTrades(); this.reset(); if (this.timer) clearTimeout(this.timer); this.timer = null; this.listeners.clear(); }
 
   private invalidate() {
-    this.contextCache.clear(); this.bigTradesCache.clear();
+    this.contextCache.clear(); this.bigTradesCache.clear(); this.combinedCache = null;
     this.revision++;
     if (!this.timer && this.listeners.size) this.timer = setTimeout(() => { this.timer = null; for (const listener of this.listeners) listener(); }, 50);
   }
@@ -141,10 +179,32 @@ export class OrderFlowSession {
   }
 
   bigTrades(tickSize: number, settings: BigTradesOverlaySettings, observation = this.getSnapshot()) {
-    const key = JSON.stringify([observation.revision, tickSize, settings]);
+    const key = JSON.stringify(["live", observation.revision, tickSize, settings]);
     let snapshot = this.bigTradesCache.get(key);
     if (!snapshot) {
-      snapshot = freezeSnapshot(aggregateBigTrades(observation.trades, tickSize, settings));
+      snapshot = freezeSnapshot(detectBigTrades(observation.trades, settings, tickSize));
+      if (this.bigTradesCache.size >= 32) this.bigTradesCache.clear();
+      this.bigTradesCache.set(key, snapshot);
+    }
+    return snapshot;
+  }
+
+  bigTradesArchive(
+    tickSize: number,
+    settings: BigTradesOverlaySettings,
+    options?: { fromMs?: number; cutoffMs?: number; observation?: ReturnType<OrderFlowSession["getSnapshot"]> },
+  ) {
+    const observation = options?.observation ?? this.getSnapshot();
+    const fromMs = options?.fromMs ?? null;
+    const cutoffMs = options?.cutoffMs ?? null;
+    const key = JSON.stringify(["archive", observation.revision, this.historicalTrades.length, tickSize, settings, fromMs, cutoffMs]);
+    let snapshot = this.bigTradesCache.get(key);
+    if (!snapshot) {
+      const combined = this.getCombinedTrades(observation);
+      const filtered = fromMs == null && cutoffMs == null
+        ? combined
+        : combined.filter(t => (fromMs == null || t.timestamp >= fromMs) && (cutoffMs == null || t.timestamp <= cutoffMs));
+      snapshot = freezeSnapshot(detectBigTrades(filtered, settings, tickSize));
       if (this.bigTradesCache.size >= 32) this.bigTradesCache.clear();
       this.bigTradesCache.set(key, snapshot);
     }

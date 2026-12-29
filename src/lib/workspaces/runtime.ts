@@ -30,11 +30,11 @@ export async function restoreWorkspaceRuntime(record: WorkspaceRecord) {
     if (!study) throw new Error("A saved study is incompatible. The workspace has not been changed.");
     validateStudy(study); return study;
   });
-  useWorkspace.persist.setOptions({ storage: { getItem: () => ({ state: useWorkspace.getState(), version: 5 }), setItem() {}, removeItem() {} } });
+  useWorkspace.persist.setOptions({ storage: { getItem: () => ({ state: useWorkspace.getState(), version: 6 }), setItem() {}, removeItem() {} } });
   useChartDocuments.persist.setOptions({ storage: { getItem: () => ({ state: useChartDocuments.getState(), version: 5 }), setItem() {}, removeItem() {} } });
   useStudies.persist.setOptions({ storage: { getItem: () => ({ state: useStudies.getState(), version: 2 }), setItem() {}, removeItem() {} } });
-  useMultiChart.persist.setOptions({ storage: { getItem: () => ({ state: useMultiChart.getState(), version: 1 }), setItem() {}, removeItem() {} } });
-  useWorkspace.setState({ activeWorkspaceId: s.id, marketProvider: s.marketProvider, symbol: s.symbol, timeframe: s.timeframe, timezone: s.timezone, activeView: s.view, sidebarCollapsed: s.sidebarCollapsed, layoutLocked: s.layoutLocked, workspaces: [], cloudWorkspaces: [], cloudAuthenticated: false });
+  useMultiChart.persist.setOptions({ storage: { getItem: () => ({ state: useMultiChart.getState(), version: 2 }), setItem() {}, removeItem() {} } });
+  useWorkspace.setState({ activeWorkspaceId: s.id, marketProvider: s.marketProvider, aggregated: s.aggregated ?? true, symbol: s.symbol, timeframe: s.timeframe, timezone: s.timezone, activeView: s.view, sidebarCollapsed: s.sidebarCollapsed, layoutLocked: s.layoutLocked, workspaces: [], cloudWorkspaces: [], cloudAuthenticated: false });
   useChartDocuments.setState({ documents: Object.fromEntries(documents.map(d => [d.id, d])), workspaceOwners: {}, drawingHistory: {} });
   useStudies.setState({ instances: studies });
   useMultiChart.setState({
@@ -77,7 +77,7 @@ export function workspaceRuntime(initial: WorkspaceRecord, owns: () => boolean, 
   const capture = () => {
     const ws = useWorkspace.getState(), research = useResearch.getState(), multi = useMultiChart.getState();
     return workspaceSnapshotSchema.parse({
-      ...record.snapshot, marketProvider: ws.marketProvider, symbol: ws.symbol, timeframe: ws.timeframe, timezone: ws.timezone,
+      ...record.snapshot, marketProvider: ws.marketProvider, aggregated: ws.aggregated, symbol: ws.symbol, timeframe: ws.timeframe, timezone: ws.timezone,
       view: ws.activeView, sidebarCollapsed: ws.sidebarCollapsed, layoutLocked: ws.layoutLocked, dockLayout: layout,
       chartDocuments: workspaceChartDocuments(Object.values(useChartDocuments.getState().documents).filter(d => d.workspaceId === record.snapshot.id), record.snapshot.id),
       multiChart: { layout: multi.layout, activePaneIndex: multi.activePaneIndex, syncCrosshairs: multi.syncCrosshairs, syncSymbol: multi.syncSymbol, panes: multi.panes },
@@ -112,7 +112,7 @@ export function workspaceRuntime(initial: WorkspaceRecord, owns: () => boolean, 
   const schedule = () => {
     if (paused || !owns()) return;
     generation++; state.pending = true; state.local = "Saving…"; emit();
-    clearTimeout(timer); timer = setTimeout(() => { void flush().catch(() => {}); }, 250);
+    clearTimeout(timer); timer = setTimeout(() => { void flush().catch(() => {}); }, 100);
   };
   const sync = async () => {
     if (syncing) return syncing;
@@ -138,17 +138,18 @@ export function workspaceRuntime(initial: WorkspaceRecord, owns: () => boolean, 
     return syncing;
   };
   const subscriptions = [
-    useWorkspace.subscribe((s, p) => { if (["symbol", "timeframe", "timezone", "activeView", "marketProvider", "sidebarCollapsed", "layoutLocked"].some(key => s[key as keyof typeof s] !== p[key as keyof typeof p])) schedule(); }),
+    useWorkspace.subscribe((s, p) => { if (["symbol", "timeframe", "timezone", "activeView", "marketProvider", "aggregated", "sidebarCollapsed", "layoutLocked"].some(key => s[key as keyof typeof s] !== p[key as keyof typeof p])) schedule(); }),
     useChartDocuments.subscribe((s, p) => { if (s.documents !== p.documents) schedule(); }),
     useStudies.subscribe((s, p) => { if (s.instances !== p.instances) schedule(); }),
     useMultiChart.subscribe(schedule),
     useResearch.subscribe((s, p) => { if (s.activeId !== p.activeId || s.config !== p.config || s.params !== p.params || s.minimap !== p.minimap) schedule(); }),
   ];
   const hidden = () => { if (document.visibilityState === "hidden") void flush().catch(() => {}); };
+  const pageHide = () => { void flush().catch(() => {}); };
   const beforeUnload = (event: BeforeUnloadEvent) => { if (state.pending) { event.preventDefault(); event.returnValue = ""; } };
-  document.addEventListener("visibilitychange", hidden); window.addEventListener("beforeunload", beforeUnload);
+  document.addEventListener("visibilitychange", hidden); window.addEventListener("pagehide", pageHide); window.addEventListener("beforeunload", beforeUnload);
   window.addEventListener("online", sync);
-  const detach = () => { clearTimeout(timer); clearTimeout(cloudTimer); subscriptions.forEach(unsubscribe => unsubscribe()); document.removeEventListener("visibilitychange", hidden); window.removeEventListener("beforeunload", beforeUnload); window.removeEventListener("online", sync); };
+  const detach = () => { clearTimeout(timer); clearTimeout(cloudTimer); subscriptions.forEach(unsubscribe => unsubscribe()); document.removeEventListener("visibilitychange", hidden); window.removeEventListener("pagehide", pageHide); window.removeEventListener("beforeunload", beforeUnload); window.removeEventListener("online", sync); };
   emit();
   return {
     snapshot: () => record.snapshot,

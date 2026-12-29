@@ -19,7 +19,8 @@ export const workspaceBaseSchema = z.object({
 export const workspaceSnapshotSchema = workspaceBaseSchema.extend({
   version: z.literal(3), revision: z.number().int().nonnegative(),
   starter: z.enum(["chart", "orderflow", "research"]),
-  marketProvider: z.enum(["gateio", "binance", "bybit", "okx", "coinbase", "mock"]).nullable(),
+  marketProvider: z.enum(["gateio", "binance", "bybit", "okx", "coinbase", "hyperliquid", "mock"]).nullable(),
+  aggregated: z.boolean().optional(),
   sidebarCollapsed: z.boolean(), layoutLocked: z.boolean().default(false), dockLayout: z.record(z.string(), z.unknown()).nullable(),
   multiChart: z.object({
     layout: z.enum(["1", "2h", "2v", "3", "4"]), activePaneIndex: z.number().int().min(0).max(3),
@@ -60,7 +61,7 @@ export function legacyWorkspace(value: unknown, provider: WorkspaceSnapshot["mar
   const source = value as Record<string, unknown>;
   const documents = parsed.data.chartDocuments ?? [];
   const chartProvider = (documents[0] as { instrument?: { provider?: unknown } } | undefined)?.instrument?.provider;
-  const supported = ["gateio", "binance", "bybit", "okx", "coinbase", "mock"];
+  const supported = ["gateio", "binance", "bybit", "okx", "coinbase", "hyperliquid", "mock"];
   const marketProvider = supported.includes(String(chartProvider)) ? chartProvider : supported.includes(String(source.marketProvider)) ? source.marketProvider : supported.includes(String(provider)) ? provider : null;
   return workspaceSnapshotSchema.parse({ ...newWorkspace(parsed.data.name, "chart"), ...parsed.data, marketProvider });
 }
